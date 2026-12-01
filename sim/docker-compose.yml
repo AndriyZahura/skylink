@@ -1,0 +1,16 @@
+# Simulated fleet: one container, FLEET_SIZE copters.
+# Copter i listens on TCP 5760 + 10*i. Add the commented ports for 4-5 copters.
+# Ports bind to 127.0.0.1: only this Mac can reach the copters, not the local network.
+services:
+  sitl:
+    build: .
+    image: skylink-sitl
+    init: true            # forwards Ctrl-C / docker stop to run-fleet.sh
+    environment:
+      FLEET_SIZE: "3"
+    ports:
+      - "127.0.0.1:5760:5760"
+      - "127.0.0.1:5770:5770"
+      - "127.0.0.1:5780:5780"
+      # - "127.0.0.1:5790:5790"
+      # - "127.0.0.1:5800:5800"
