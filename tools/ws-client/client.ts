@@ -1,7 +1,7 @@
 // Lesson 4: prints what the bridge sends.
-// Run: pnpm start (with the bridge running: cd bridge && uv run bridge)
+// Run: pnpm -F @skylink/ws-client start (with the bridge running: cd bridge && uv run bridge)
 import { eventLine, snapshotLine } from "./format.ts";
-import type { BridgeMessage } from "./protocol.ts";
+import type { BridgeMessage } from "@skylink/core";
 
 const URL = process.env.SKYLINK_WS ?? "ws://127.0.0.1:8765";
 const PRINT_EVERY = 5; // 5 snapshots a second per drone is too fast to read: print 1 in 5

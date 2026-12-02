@@ -247,9 +247,9 @@ pymavlink is the reference MAVLink library.
 4. Bridge: WebSocket + protocol; a test client prints live snapshots.
 5. Dashboard: map, fleet list, vehicle detail with attitude.
 6. Commands: start / pause / resume / stop / land from the browser.
-   - **Retro 1 (gate, you):** ~30 questions on Lessons 1–6, run by the learning
-     session. Lesson 7 starts only after it is passed. A miss means a re-teach and
-     re-test of only the weak topics. About 1–1.5 h.
+   - **Retro 1 (gate, you):** 42 questions (7 from each of Lessons 1–6), run by
+     the learning session. Lesson 7 starts only after it is passed. A miss means a
+     re-teach and re-test of only the weak topics. About 1.5 h.
 7. Route editor + upload handshake.
 8. Route files: `.plan`, `.waypoints`, KML.
 9. Alerts, event stream, chaos / bad-link switch.
@@ -258,12 +258,15 @@ pymavlink is the reference MAVLink library.
     created only when you ask; until then everything stays local, and the deploy
     workflow is written and checked here first.
 12. README v1 with architecture diagram.
-    - **Retro 2 (gate, you):** 40–50 questions on everything, run by the learning
+    - **Retro 2 (gate, you):** 42 questions on Lessons 7–12, run by the learning
       session. The README is not released until it is passed. Same re-teach rule.
-      About 1–1.5 h.
+      About 1.5 h.
 
-Estimate: about 20–23 h of your time (lessons 18–20 h + two retros 2–3 h).
-Above the 16 h target; see section 5.
+Each lesson ends with a 10-question exam in the learning session (weighted to weak
+zones, including repo-map and code-reading questions), about 30–40 min.
+
+Estimate: about 27–29 h of your time (lessons 18–20 h + 11 lesson exams ≈ 5.5 h +
+two retros 3 h). Above the 16 h target; see section 5.
 
 ## 12. Known gaps (for "what I'd add next")
 

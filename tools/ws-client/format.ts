@@ -1,5 +1,5 @@
 // Turns bridge messages into one printable line each.
-import type { DroneEvent, Snapshot } from "./protocol.ts";
+import type { DroneEvent, Snapshot } from "@skylink/core";
 
 const DASH = "–";
 

@@ -1,5 +1,5 @@
 // Messages from the bridge. Source of truth: docs/protocol.md.
-// Lesson 5 moves these types into the shared TS `core` package.
+// Shared by every client (dashboard, test client, Step 2 tablet app).
 
 export type Snapshot = {
   type: "snapshot";

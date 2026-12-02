@@ -1,0 +1,6 @@
+// Plain TypeScript shared by the dashboard, the test client and (Step 2) the tablet app.
+// No React, no DOM, no Node APIs here.
+export * from "./protocol.ts";
+export * from "./geo.ts";
+export * from "./seq-tracker.ts";
+export * from "./source.ts";
