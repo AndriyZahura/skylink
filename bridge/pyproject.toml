@@ -3,7 +3,10 @@ name = "skylink-bridge"
 version = "0.1.0"
 description = "MAVLink to WebSocket bridge for the skylink fleet dashboard"
 requires-python = ">=3.12"
-dependencies = ["pymavlink>=2.4.50,<2.5"]
+dependencies = [
+    "pymavlink>=2.4.50,<2.5",
+    "websockets>=14",
+]
 
 [project.scripts]
 bridge = "skylink_bridge.main:main"

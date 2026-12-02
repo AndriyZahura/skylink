@@ -1,10 +1,10 @@
 """Plain-text fleet table for the terminal (a stand-in for the dashboard until Lesson 5)."""
 from __future__ import annotations
 
+from skylink_bridge.snapshot import GPS_FIX_NAMES
+
 DASH = "–"
 
-# GPS_FIX_TYPE: 0 no GPS, 1 no fix, 2 2D, 3 3D, 4 DGPS, 5 RTK float, 6 RTK fixed.
-GPS_FIX_NAMES = {0: "none", 1: "nofix", 2: "2D", 3: "3D", 4: "DGPS", 5: "RTKf", 6: "RTK"}
 
 COLUMNS = [  # (title, width)
     ("PORT", 5), ("ID", 3), ("MODE", 10), ("ARMED", 5), ("LAT", 11), ("LON", 11),

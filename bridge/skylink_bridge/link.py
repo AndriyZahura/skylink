@@ -53,6 +53,7 @@ class VehicleLink:
         self._last_rx = 0.0
         self._last_gcs_hb = 0.0
         self._rates_sent = False
+        self.statustexts: list[tuple[int, str]] = []   # (severity, text); the reader clears it
 
     # --- public -----------------------------------------------------------
     def poll(self, now: float) -> None:
@@ -68,6 +69,11 @@ class VehicleLink:
             self._drop(now, str(e) or e.__class__.__name__)
         except Exception as e:  # noqa: BLE001 — one bad link must never stop the others
             self._drop(now, f"unexpected {e.__class__.__name__}: {e}")
+
+    @property
+    def receiving(self) -> bool:
+        """Connected AND the copter has sent something since this connect."""
+        return self.connected and self._last_rx > self._connected_at
 
     def close(self) -> None:
         if self._conn is not None:
@@ -136,6 +142,8 @@ class VehicleLink:
             self.quality.on_packet(msg.get_seq(), now)
             if msg.get_type() == "HEARTBEAT":
                 self.quality.on_heartbeat(now)
+            elif msg.get_type() == "STATUSTEXT":
+                self.statustexts.append((msg.severity, msg.text))
             self.state.apply(msg, now)
             if not self._rates_sent:
                 self._request_rates()

@@ -1,27 +1,6 @@
-from dataclasses import dataclass
-
 from skylink_bridge.table import render_table
 from skylink_bridge.vehicle import VehicleState
-
-
-class FakeQuality:
-    def __init__(self, loss=0.0, age=0.4):
-        self.loss, self.age = loss, age
-
-    def loss_percent(self, now):
-        return self.loss
-
-    def heartbeat_age(self, now):
-        return self.age
-
-
-@dataclass
-class FakeLink:
-    port: int
-    state: VehicleState | None
-    quality: FakeQuality
-    connected: bool = True
-    status: str = ""
+from tests.fakes import FakeLink, FakeQuality
 
 
 def row_for(link) -> str:

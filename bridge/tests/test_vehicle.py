@@ -65,3 +65,18 @@ def test_records_message_times():
     s = VehicleState(sysid=1)
     s.apply(frame(mavlink.MAVLink_attitude_message(0, 0, 0, 0, 0, 0, 0)), now=5.0)
     assert s.msg_times["ATTITUDE"] == 5.0
+
+
+def test_heartbeat_sets_type_and_system_status():
+    s = VehicleState(sysid=1)
+    s.apply(frame(mavlink.MAVLink_heartbeat_message(2, 3, 81, 0, 3, 3)), now=1.0)
+    assert s.vehicle_type == "QUADROTOR"
+    assert s.system_status == "STANDBY"
+
+
+def test_not_finite_floats_are_unknown():
+    s = VehicleState(sysid=1)
+    s.apply(frame(mavlink.MAVLink_attitude_message(0, float("nan"), 0.1, float("inf"), 0, 0, 0)), now=1.0)
+    s.apply(frame(mavlink.MAVLink_vfr_hud_message(float("nan"), float("nan"), 0, 0, 0, float("inf"))), now=1.0)
+    assert s.roll_deg is None and s.yaw_deg is None and s.pitch_deg is not None
+    assert s.groundspeed_ms is None and s.climb_ms is None

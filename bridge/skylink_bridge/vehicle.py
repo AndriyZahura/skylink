@@ -19,7 +19,9 @@ UNKNOWN_HEADING = 65535   # GLOBAL_POSITION_INT.hdg when not known
 @dataclass
 class VehicleState:
     sysid: int
+    vehicle_type: str | None = None     # MAV_TYPE name, e.g. "QUADROTOR"
     mode: str | None = None
+    system_status: str | None = None    # MAV_STATE name, e.g. "STANDBY"
     armed: bool | None = None
     lat: float | None = None
     lon: float | None = None
@@ -49,8 +51,25 @@ class VehicleState:
         return True
 
 
+def _finite(x: float) -> float | None:
+    """NaN/Infinity mean "no valid value": store None, like every other unknown."""
+    return x if math.isfinite(x) else None
+
+
+def _deg(rad: float) -> float | None:
+    return None if not math.isfinite(rad) else math.degrees(rad)
+
+
+def _enum_name(enum: str, value: int) -> str | None:
+    """MAVLink enum number -> name without its prefix (MAV_TYPE 2 -> "QUADROTOR")."""
+    entry = mavutil.mavlink.enums[enum].get(value)
+    return None if entry is None else entry.name.removeprefix(enum + "_")
+
+
 def _heartbeat(s: VehicleState, m) -> None:
+    s.vehicle_type = _enum_name("MAV_TYPE", m.type)
     s.mode = mavutil.mode_string_v10(m)
+    s.system_status = _enum_name("MAV_STATE", m.system_status)
     s.armed = bool(m.base_mode & ARMED_FLAG)
 
 
@@ -67,9 +86,9 @@ def _sys_status(s: VehicleState, m) -> None:
 
 
 def _attitude(s: VehicleState, m) -> None:
-    s.roll_deg = math.degrees(m.roll)
-    s.pitch_deg = math.degrees(m.pitch)
-    s.yaw_deg = math.degrees(m.yaw)
+    s.roll_deg = _deg(m.roll)
+    s.pitch_deg = _deg(m.pitch)
+    s.yaw_deg = _deg(m.yaw)
 
 
 def _gps_raw(s: VehicleState, m) -> None:
@@ -78,8 +97,8 @@ def _gps_raw(s: VehicleState, m) -> None:
 
 
 def _vfr_hud(s: VehicleState, m) -> None:
-    s.groundspeed_ms = m.groundspeed
-    s.climb_ms = m.climb
+    s.groundspeed_ms = _finite(m.groundspeed)
+    s.climb_ms = _finite(m.climb)
 
 
 _HANDLERS = {

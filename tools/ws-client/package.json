@@ -1,0 +1,14 @@
+{
+  "name": "skylink-ws-client",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --experimental-websocket --import tsx client.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
