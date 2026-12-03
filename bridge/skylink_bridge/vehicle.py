@@ -23,6 +23,7 @@ class VehicleState:
     mode: str | None = None
     system_status: str | None = None    # MAV_STATE name, e.g. "STANDBY"
     armed: bool | None = None
+    landed_state: str | None = None     # the drone's own answer: "ON_GROUND", "TAKEOFF", "IN_AIR", "LANDING"
     lat: float | None = None
     lon: float | None = None
     alt_m: float | None = None          # relative to home
@@ -101,6 +102,11 @@ def _vfr_hud(s: VehicleState, m) -> None:
     s.climb_ms = _finite(m.climb)
 
 
+def _extended_sys_state(s: VehicleState, m) -> None:
+    # 0 = UNDEFINED: the drone itself doesn't know, so neither do we.
+    s.landed_state = None if m.landed_state == 0 else _enum_name("MAV_LANDED_STATE", m.landed_state)
+
+
 _HANDLERS = {
     "HEARTBEAT": _heartbeat,
     "GLOBAL_POSITION_INT": _global_position,
@@ -108,4 +114,5 @@ _HANDLERS = {
     "ATTITUDE": _attitude,
     "GPS_RAW_INT": _gps_raw,
     "VFR_HUD": _vfr_hud,
+    "EXTENDED_SYS_STATE": _extended_sys_state,
 }

@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LiveSource, type ConnectionState } from "./source.ts";
+import type { CommandMsg } from "./protocol.ts";
 import type { BridgeMessage } from "./protocol.ts";
 
 /** Stands in for the browser's WebSocket: the test fires its events by hand. */
 class FakeSocket {
   listeners: Record<string, ((e: any) => void)[]> = {};
   closed = false;
+  sent: string[] = [];
   constructor(public url: string) {}
+  send(text: string) {
+    this.sent.push(text);
+  }
   addEventListener(type: string, fn: (e: any) => void) {
     (this.listeners[type] ??= []).push(fn);
   }
@@ -22,9 +27,10 @@ let sockets: FakeSocket[];
 let states: [ConnectionState, number | undefined][];
 let messages: BridgeMessage[];
 let stop: () => void;
+let source: LiveSource;
 
 function startSource() {
-  const source = new LiveSource("ws://test", {
+  source = new LiveSource("ws://test", {
     createSocket: (url) => {
       const s = new FakeSocket(url);
       sockets.push(s);
@@ -108,5 +114,65 @@ describe("LiveSource", () => {
     socket.fire("close"); // the close our own stop() caused
     vi.advanceTimersByTime(10_000);
     expect(sockets.length).toBe(1);
+  });
+
+  it("skips messages that are not objects with a string type", () => {
+    startSource();
+    last().fire("open");
+    for (const data of ["null", "42", '"text"', "[1]", '{"no":"type"}', '{"type":7}']) {
+      last().fire("message", { data });
+    }
+    expect(messages).toEqual([]);
+  });
+
+  it("ignores an old socket after a reconnect", () => {
+    startSource();
+    const old = last();
+    old.fire("open");
+    old.fire("close");
+    vi.advanceTimersByTime(1000);
+    last().fire("open");
+    const before = states.length;
+    old.fire("message", { data: '{"type":"event","drone_id":1}' });
+    old.fire("open");
+    expect(messages).toEqual([]);
+    expect(states.length).toBe(before);
+  });
+
+  it("ignores messages after stop", () => {
+    startSource();
+    const socket = last();
+    socket.fire("open");
+    stop();
+    socket.fire("message", { data: '{"type":"event","drone_id":1}' });
+    expect(messages).toEqual([]);
+  });
+});
+
+describe("LiveSource.send", () => {
+  const cmd: CommandMsg = { type: "command", request_id: "r1", drone_id: 2, action: "arm" };
+
+  it("returns false before the socket is open", () => {
+    startSource();
+    expect(source.send(cmd)).toBe(false);
+    expect(last().sent).toEqual([]);
+  });
+
+  it("sends JSON once open", () => {
+    startSource();
+    last().fire("open");
+    expect(source.send(cmd)).toBe(true);
+    expect(JSON.parse(last().sent[0])).toEqual(cmd);
+  });
+
+  it("returns false after the socket closes, and after stop", () => {
+    startSource();
+    last().fire("open");
+    last().fire("close");
+    expect(source.send(cmd)).toBe(false);
+    vi.advanceTimersByTime(1000);
+    last().fire("open");
+    stop();
+    expect(source.send(cmd)).toBe(false);
   });
 });

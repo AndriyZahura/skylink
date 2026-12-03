@@ -1,11 +1,14 @@
 // All page state, changed only by reduce(). Components read slices with useFleet(selector).
-import { hasFix, SeqTracker, type BridgeMessage, type ConnectionState, type Snapshot,
-  type TelemetrySource } from "@skylink/core";
+import { hasFix, SeqTracker, type Action, type BridgeMessage, type CommandResult,
+  type ConnectionState, type Snapshot, type TelemetrySource } from "@skylink/core";
 import { create } from "zustand";
 
 export const TRAIL_POINTS = 50; // ≈ 10 s at 5 Hz: enough to see where a drone came from
 export const STALE_MS = 3000; // no snapshot for a drone this long -> its state is unknown (spec 8.3a)
 const TICK_MS = 500;
+export const MAX_COMMANDS = 20; // the panel shows only the newest per drone; keep a few, not all
+// The bridge answers every command within ~3.5 s (3 s per step). Much longer = something broke.
+export const SILENT_MS = 10_000;
 
 export type DroneView = {
   snap: Snapshot;
@@ -14,34 +17,64 @@ export type DroneView = {
   receivedAt: number; // page clock (performance.now, monotonic) when its last snapshot arrived
 };
 
+export type CommandView = {
+  request_id: string;
+  drone_id: number;
+  action: Action;
+  status: "pending" | CommandResult["result"];
+  text: string;
+  sentAt: number; // page clock (performance.now)
+};
+
 export type FleetState = {
   connection: ConnectionState;
   retryInMs: number | null;
   drones: Record<number, DroneView>;
   selectedId: number | null;
   now: number; // page clock, moved by "tick" so staleness shows even when nothing arrives
+  commands: Record<string, CommandView>; // request_id -> command; oldest first
 };
 
 export type Input =
   | { kind: "message"; msg: BridgeMessage; at: number }
   | { kind: "tick"; now: number }
   | { kind: "state"; state: ConnectionState; retryInMs?: number }
-  | { kind: "select"; droneId: number | null };
+  | { kind: "select"; droneId: number | null }
+  | { kind: "sent"; request_id: string; drone_id: number; action: Action; ok: boolean; at: number };
 
 export const initialFleet: FleetState = {
-  connection: "connecting", retryInMs: null, drones: {}, selectedId: null, now: 0,
+  connection: "connecting", retryInMs: null, drones: {}, selectedId: null, now: 0, commands: {},
 };
 
 export function reduce(s: FleetState, input: Input, seq: SeqTracker): FleetState {
   switch (input.kind) {
     case "state":
-      return { ...s, connection: input.state, retryInMs: input.retryInMs ?? null };
+      return {
+        ...s,
+        connection: input.state,
+        retryInMs: input.retryInMs ?? null,
+        // The bridge answers on the connection that asked. That one is gone, so no answer will come.
+        commands: input.state === "open" ? s.commands : endPending(s.commands, "connection lost"),
+      };
+    case "sent": {
+      const { request_id, drone_id, action, ok, at } = input;
+      const cmd: CommandView = ok
+        ? { request_id, drone_id, action, status: "pending", text: "", sentAt: at }
+        : { request_id, drone_id, action, status: "no_answer", text: "not connected", sentAt: at };
+      const all = Object.entries({ ...s.commands, [request_id]: cmd });
+      return { ...s, commands: Object.fromEntries(all.slice(-MAX_COMMANDS)) };
+    }
     case "select":
       return { ...s, selectedId: input.droneId };
     case "tick":
-      return { ...s, now: input.now };
+      return { ...s, now: input.now, commands: endSilent(s.commands, input.now) };
     case "message": {
       const m = input.msg;
+      if (m.type === "command_result") {
+        const cmd = s.commands[m.request_id];
+        if (!cmd) return s; // not ours (or long forgotten)
+        return { ...s, commands: { ...s.commands, [m.request_id]: { ...cmd, status: m.result, text: m.text } } };
+      }
       if (m.type !== "snapshot") return s; // events: Lesson 9
       seq.see(m.drone_id, m.seq);
       const old = s.drones[m.drone_id];
@@ -57,6 +90,32 @@ export function reduce(s: FleetState, input: Input, seq: SeqTracker): FleetState
       };
     }
   }
+}
+
+function endPending(commands: Record<string, CommandView>, text: string): Record<string, CommandView> {
+  const out: Record<string, CommandView> = {};
+  for (const [id, c] of Object.entries(commands)) {
+    out[id] = c.status === "pending" ? { ...c, status: "no_answer", text } : c;
+  }
+  return out;
+}
+
+/** Pending for too long: the bridge broke without telling us. Same object if nothing changed. */
+function endSilent(commands: Record<string, CommandView>, now: number): Record<string, CommandView> {
+  const silent = Object.values(commands).some((c) => c.status === "pending" && now - c.sentAt > SILENT_MS);
+  if (!silent) return commands;
+  const out: Record<string, CommandView> = {};
+  for (const [id, c] of Object.entries(commands)) {
+    out[id] = c.status === "pending" && now - c.sentAt > SILENT_MS ? { ...c, status: "no_answer", text: "bridge silent" } : c;
+  }
+  return out;
+}
+
+/** The newest command for this drone, if any. */
+export function latestCommand(commands: Record<string, CommandView>, droneId: number): CommandView | undefined {
+  const all = Object.values(commands); // oldest first
+  for (let i = all.length - 1; i >= 0; i--) if (all[i].drone_id === droneId) return all[i];
+  return undefined;
 }
 
 function nextTrail(trail: [number, number][], m: Snapshot): [number, number][] {
@@ -82,6 +141,7 @@ export function linkStatus(
 type Store = FleetState & { dispatch(input: Input): void };
 
 const seq = new SeqTracker();
+let activeSource: TelemetrySource | null = null; // where sendCommand sends; set by connectFleet
 
 export const useFleet = create<Store>((set) => ({
   ...initialFleet,
@@ -91,6 +151,7 @@ export const useFleet = create<Store>((set) => ({
 /** Wires a telemetry source into the store. Returns stop. */
 export function connectFleet(source: TelemetrySource): () => void {
   const { dispatch } = useFleet.getState();
+  activeSource = source;
   // Monotonic page clock: ages must not jump when the computer's wall clock is changed.
   const timer = setInterval(() => dispatch({ kind: "tick", now: performance.now() }), TICK_MS);
   const stop = source.start({
@@ -103,5 +164,13 @@ export function connectFleet(source: TelemetrySource): () => void {
   return () => {
     clearInterval(timer);
     stop();
+    if (activeSource === source) activeSource = null;
   };
+}
+
+/** Sends one command. Its answer arrives later as a command_result message. */
+export function sendCommand(droneId: number, action: Action): void {
+  const request_id = crypto.randomUUID();
+  const ok = activeSource?.send({ type: "command", request_id, drone_id: droneId, action }) ?? false;
+  useFleet.getState().dispatch({ kind: "sent", request_id, drone_id: droneId, action, ok, at: performance.now() });
 }

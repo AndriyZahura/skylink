@@ -8,7 +8,7 @@ from tests.fakes import FakeLink, FakeQuality
 def full_state():
     return VehicleState(
         sysid=2, vehicle_type="QUADROTOR", mode="STABILIZE", armed=False, system_status="STANDBY",
-        lat=-35.36, lon=149.16, alt_m=12.5, heading_deg=90.0, groundspeed_ms=4.2, climb_ms=-0.5,
+        landed_state="ON_GROUND", lat=-35.36, lon=149.16, alt_m=12.5, heading_deg=90.0, groundspeed_ms=4.2, climb_ms=-0.5,
         roll_deg=1.0, pitch_deg=-2.0, yaw_deg=90.0, battery_pct=87, battery_v=12.6,
         gps_fix=3, sats=10)
 
@@ -22,7 +22,7 @@ def test_full_snapshot_shape():
     assert build_snapshot(link, seq=7, now=10.0, ts_ms=1700000000000) == {
         "type": "snapshot", "seq": 7, "ts": 1700000000000, "drone_id": 2,
         "status": {"sysid": 2, "vehicle_type": "QUADROTOR", "mode": "STABILIZE",
-                   "armed": False, "system_status": "STANDBY"},
+                   "armed": False, "system_status": "STANDBY", "landed_state": "ON_GROUND"},
         "position": {"lat": -35.36, "lon": 149.16, "alt_m": 12.5, "heading_deg": 90.0,
                      "groundspeed_ms": 4.2, "climb_ms": -0.5},
         "attitude": {"roll_deg": 1.0, "pitch_deg": -2.0, "yaw_deg": 90.0},

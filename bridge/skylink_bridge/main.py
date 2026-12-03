@@ -2,7 +2,8 @@
 
 Three jobs share one asyncio loop:
 - poll:  read every copter every 10 ms (non-blocking, as in Lesson 3);
-- tick:  every 200 ms build a snapshot per drone, spot events, send both to all clients;
+- tick:  every 200 ms build a snapshot per drone, spot events, send both to all clients,
+         and deliver finished commands (answer to the asker, event to everyone);
 - table: every 1 s redraw the terminal table.
 The WebSocket server runs in the same loop and answers clients between those jobs.
 """
@@ -17,8 +18,9 @@ import time
 from websockets.asyncio.server import serve
 
 from skylink_bridge.events import EventDetector
+from skylink_bridge.intake import command_result
 from skylink_bridge.link import VehicleLink
-from skylink_bridge.server import Hub
+from skylink_bridge.server import Hub, allowed_origins
 from skylink_bridge.snapshot import build_snapshot, encode
 from skylink_bridge.table import render_table
 
@@ -34,6 +36,53 @@ def parse_ports(text: str) -> list[int]:
     return [int(p) for p in text.split(",") if p.strip()]
 
 
+def handle_command(links, hub, cmd: dict, client_id: int, now: float) -> None:
+    """A checked command from client `client_id`: hand it to that drone's tracker."""
+    link = next((l for l in links if l.state is not None and l.state.sysid == cmd["drone_id"]), None)
+    if link is None:
+        hub.send_to(client_id, encode(command_result(
+            cmd["request_id"], cmd["drone_id"], cmd["action"], "unknown_drone",
+            f"no drone {cmd['drone_id']}")))
+        return
+    refusal = _ground_check(link, cmd["action"])
+    if refusal is not None:   # refused here: the pending command (if any) keeps going
+        link.command_results.append({"request_id": cmd["request_id"], "client_id": client_id,
+                                     "action": cmd["action"], "result": "refused", "text": refusal})
+        return
+    link.command_results += link.commands.start(cmd["action"], cmd["request_id"], client_id, now)
+
+
+NEEDS_GROUND = ("arm", "takeoff")   # both start by switching to GUIDED
+
+
+def _ground_check(link, action: str) -> str | None:
+    """Arm and take off switch to GUIDED first. Sent to a flying drone (by any client:
+    another screen, a script), that switch alone would stop its RTL or landing. So the
+    bridge only lets them through when the drone itself says ON_GROUND (user, 2026-12-03)."""
+    if action not in NEEDS_GROUND:
+        return None
+    landed = link.state.landed_state
+    if landed == "ON_GROUND":
+        return None
+    return "drone is not on the ground" if landed else "drone hasn't said it is on the ground"
+
+
+COMMAND_SEVERITY = {"accepted": "info", "superseded": "info"}   # anything else: warning
+
+
+def _deliver_command_results(link, hub, now: float, ts_ms: int) -> None:
+    results = link.command_results + link.commands.check_timeouts(now)
+    link.command_results = []
+    drone_id = link.state.sysid
+    for r in results:
+        hub.send_to(r["client_id"], encode(command_result(
+            r["request_id"], drone_id, r["action"], r["result"], r["text"])))
+        text = f"{r['action']} (client #{r['client_id']}): {r['result']}"
+        hub.publish(encode({"type": "event", "ts": ts_ms, "drone_id": drone_id, "kind": "command",
+                            "severity": COMMAND_SEVERITY.get(r["result"], "warning"),
+                            "text": f"{text} ({r['text']})" if r["text"] else text}))
+
+
 def tick(links, detectors, seqs: list[int], hub, now: float, ts_ms: int) -> None:
     """One round of snapshots + events. `seqs[i]` is drone i's next sequence number."""
     for i, link in enumerate(links):
@@ -46,6 +95,7 @@ def tick(links, detectors, seqs: list[int], hub, now: float, ts_ms: int) -> None
             hub.publish_snapshot(snap["drone_id"], text)
             for event in detectors[i].check(link, ts_ms):
                 hub.publish(encode(event))
+            _deliver_command_results(link, hub, now, ts_ms)
         except Exception as e:  # noqa: BLE001 — one bad drone must never stop the others
             print(f"port {link.port}: skipped this tick: {e.__class__.__name__}: {e}", file=sys.stderr)
 
@@ -78,9 +128,10 @@ async def _table_loop(links, hub, ws_port: int) -> None:
 
 async def run(ports: list[int], ws_port: int) -> None:
     links = [VehicleLink(p) for p in ports]
-    hub = Hub()
+    hub = Hub(on_command=lambda cmd, client_id:
+              handle_command(links, hub, cmd, client_id, time.monotonic()))
     try:
-        async with serve(hub.handler, WS_HOST, ws_port):
+        async with serve(hub.handler, WS_HOST, ws_port, origins=allowed_origins()):
             await asyncio.gather(_poll_loop(links), _tick_loop(links, hub),
                                  _table_loop(links, hub, ws_port))
     finally:

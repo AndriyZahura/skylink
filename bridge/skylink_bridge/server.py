@@ -1,34 +1,85 @@
-"""WebSocket side of the bridge: who is connected, and what they get.
+"""WebSocket side of the bridge: who is connected, what they get, what they send.
 
 Sending uses websockets' broadcast(), which never waits on a slow client, so the
 others don't slow down. A slow client's messages queue up in its own buffer until
 the ping timeout (about 40 s) closes it.
+
+Who may connect: the bridge listens on 127.0.0.1 only, but any web page open in
+your browser can still open ws://127.0.0.1:8765. The browser always says which
+page is asking (the Origin header), so we accept only our dashboard. Tools like
+ws-client send no Origin and are allowed: they already run on this computer.
 """
 from __future__ import annotations
+
+import json
+import os
+import sys
+from typing import Callable
 
 from websockets.asyncio.server import ServerConnection, broadcast
 from websockets.exceptions import ConnectionClosed
 
+from skylink_bridge.intake import bad_request_reply, command_result, parse_command
+
+DASHBOARD_ORIGINS = ["http://127.0.0.1:5173", "http://localhost:5173"]
+
+
+def allowed_origins() -> list[str | None]:
+    """Dashboard origins + SKYLINK_ORIGINS (comma list) + None (no Origin header)."""
+    extra = [o.strip() for o in os.environ.get("SKYLINK_ORIGINS", "").split(",") if o.strip()]
+    return [*DASHBOARD_ORIGINS, *extra, None]
+
 
 class Hub:
-    def __init__(self) -> None:
+    def __init__(self, on_command: Callable[[dict, int], None] | None = None) -> None:
         self.clients: set[ServerConnection] = set()
+        self.by_id: dict[int, ServerConnection] = {}   # client_id -> connection
         self.latest: dict[int, str] = {}   # drone_id -> last encoded snapshot
+        self.on_command = on_command
+        self._next_id = 1
 
     async def handler(self, ws: ServerConnection) -> None:
         # A late client must see every drone now, not after the next tick.
         # No await between joining and the catch-up send, so no newer snapshot
         # can slip in first and make a drone's seq go backwards.
+        client_id, self._next_id = self._next_id, self._next_id + 1
         self.clients.add(ws)
+        self.by_id[client_id] = ws
         for text in self.latest.values():
             broadcast([ws], text)
         try:
-            async for _ in ws:   # client -> bridge messages: ignored until Lesson 6
-                pass
+            async for text in ws:
+                self._on_message(text, client_id)
         except ConnectionClosed:   # e.g. Ctrl-C in the client: no close frame. Normal.
             pass
         finally:
             self.clients.discard(ws)
+            self.by_id.pop(client_id, None)
+
+    def _on_message(self, text, client_id: int) -> None:
+        command, error = parse_command(text)
+        if error is not None:
+            reply = bad_request_reply(text, error)
+            if reply is not None:
+                self.send_to(client_id, reply)
+            return
+        if self.on_command is None:
+            return
+        try:
+            self.on_command(command, client_id)
+        except Exception as e:  # noqa: BLE001 — a bug here must not drop the client
+            print(f"client #{client_id}: command failed: {e.__class__.__name__}: {e}",
+                  file=sys.stderr)
+            # Never leave the asker waiting: say it failed on our side.
+            self.send_to(client_id, json.dumps(command_result(
+                command["request_id"], command["drone_id"], command["action"], "error",
+                "bridge error"), separators=(",", ":")))
+
+    def send_to(self, client_id: int, text: str) -> None:
+        """Only to that client (if it is still connected)."""
+        ws = self.by_id.get(client_id)
+        if ws is not None:
+            broadcast([ws], text)
 
     def publish_snapshot(self, drone_id: int, text: str) -> None:
         self.latest[drone_id] = text

@@ -1,4 +1,5 @@
 import { AttitudeIndicator } from "./AttitudeIndicator.tsx";
+import { CommandBar } from "./CommandBar.tsx";
 import { DASH, fmt, positionText } from "./format.ts";
 import { linkStatus, useFleet } from "./store.ts";
 
@@ -33,11 +34,14 @@ export function DetailPanel() {
 
   return (
     <section className="detail">
-      <dl>
-        {rows.map(([k, v]) => (
-          <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
-        ))}
-      </dl>
+      <div className="detail-main">
+        <dl>
+          {rows.map(([k, v]) => (
+            <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
+          ))}
+        </dl>
+        <CommandBar snap={s} linkOk={link === "ok"} />
+      </div>
       <AttitudeIndicator roll={s.attitude.roll_deg} pitch={s.attitude.pitch_deg} />
     </section>
   );

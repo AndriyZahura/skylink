@@ -16,7 +16,8 @@ def build_snapshot(link, seq: int, now: float, ts_ms: int) -> dict | None:
     return {
         "type": "snapshot", "seq": seq, "ts": ts_ms, "drone_id": s.sysid,
         "status": {"sysid": s.sysid, "vehicle_type": s.vehicle_type, "mode": s.mode,
-                   "armed": s.armed, "system_status": s.system_status},
+                   "armed": s.armed, "system_status": s.system_status,
+                   "landed_state": s.landed_state},
         "position": {"lat": s.lat, "lon": s.lon, "alt_m": s.alt_m, "heading_deg": s.heading_deg,
                      "groundspeed_ms": s.groundspeed_ms, "climb_ms": s.climb_ms},
         "attitude": {"roll_deg": s.roll_deg, "pitch_deg": s.pitch_deg, "yaw_deg": s.yaw_deg},

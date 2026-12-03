@@ -1,6 +1,7 @@
 """Stand-ins for VehicleLink and LinkQuality, so tests need no socket."""
 from dataclasses import dataclass, field
 
+from skylink_bridge.commands import CommandTracker
 from skylink_bridge.vehicle import VehicleState
 
 
@@ -24,3 +25,9 @@ class FakeLink:
     receiving: bool = True
     status: str = "ok"
     statustexts: list = field(default_factory=list)
+    sent: list = field(default_factory=list)            # (command_id, params) "sent" to the copter
+    command_results: list = field(default_factory=list)
+    commands: CommandTracker = None
+
+    def __post_init__(self):
+        self.commands = CommandTracker(lambda cmd, params: self.sent.append((cmd, params)))

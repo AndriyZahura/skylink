@@ -1,5 +1,5 @@
 // Turns bridge messages into one printable line each.
-import type { DroneEvent, Snapshot } from "@skylink/core";
+import type { CommandResult, DroneEvent, Snapshot } from "@skylink/core";
 
 const DASH = "–";
 
@@ -31,4 +31,9 @@ export function snapshotLine(s: Snapshot): string {
 
 export function eventLine(e: DroneEvent): string {
   return `${clock(e.ts)} | drone ${e.drone_id} | ${e.severity.toUpperCase()} ${e.kind}: ${e.text}`;
+}
+
+export function commandResultLine(r: CommandResult): string {
+  const text = r.text ? ` (${r.text})` : "";
+  return `>>> drone ${r.drone_id ?? DASH} ${r.action || DASH}: ${r.result.toUpperCase()}${text}  [${r.request_id}]`;
 }

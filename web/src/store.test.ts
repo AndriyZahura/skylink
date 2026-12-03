@@ -1,7 +1,7 @@
 import { SeqTracker } from "@skylink/core";
 import { describe, expect, it } from "vitest";
 import { snap } from "./fixtures.ts";
-import { initialFleet, linkStatus, reduce, type FleetState, type Input } from "./store.ts";
+import { initialFleet, latestCommand, linkStatus, reduce, type FleetState, type Input } from "./store.ts";
 
 function run(inputs: Input[]): FleetState {
   const seq = new SeqTracker();
@@ -71,5 +71,59 @@ describe("page clock", () => {
   });
   it("tick moves the page clock", () => {
     expect(run([{ kind: "tick", now: 5000 }]).now).toBe(5000);
+  });
+});
+
+describe("commands", () => {
+  const sent = (request_id: string, ok = true, drone_id = 2, at = 0): Input =>
+    ({ kind: "sent", request_id, drone_id, action: "arm", ok, at });
+  const result = (request_id: string, r: "accepted" | "refused", text = ""): Input => ({
+    kind: "message", at: 0,
+    msg: { type: "command_result", request_id, drone_id: 2, action: "arm", result: r, text },
+  });
+
+  it("a sent command is pending", () => {
+    expect(run([sent("a")]).commands.a).toMatchObject({ drone_id: 2, action: "arm", status: "pending" });
+  });
+
+  it("a send that could not go out is 'no answer: not connected'", () => {
+    expect(run([sent("a", false)]).commands.a).toMatchObject({ status: "no_answer", text: "not connected" });
+  });
+
+  it("a result sets status and text", () => {
+    const s = run([sent("a"), result("a", "refused", "FAILED: Arm: Throttle too high")]);
+    expect(s.commands.a).toMatchObject({ status: "refused", text: "FAILED: Arm: Throttle too high" });
+  });
+
+  it("a result for a request we never sent is ignored", () => {
+    const s = run([sent("a"), result("zzz", "accepted")]);
+    expect(Object.keys(s.commands)).toEqual(["a"]);
+  });
+
+  it("losing the bridge ends pending commands: their answer can never come", () => {
+    const s = run([sent("a"), sent("b"), result("b", "accepted"),
+      { kind: "state", state: "reconnecting", retryInMs: 1000 }]);
+    expect(s.commands.a).toMatchObject({ status: "no_answer", text: "connection lost" });
+    expect(s.commands.b.status).toBe("accepted");
+  });
+
+  it("keeps only the newest 20 commands", () => {
+    const s = run(Array.from({ length: 25 }, (_, i) => sent(`r${i}`)));
+    expect(Object.keys(s.commands).length).toBe(20);
+    expect(s.commands.r0).toBeUndefined();
+    expect(s.commands.r24).toBeDefined();
+  });
+
+  it("latestCommand is the newest one for that drone", () => {
+    const s = run([sent("a", true, 2), sent("b", true, 3), sent("c", true, 2), sent("d", true, 3)]);
+    expect(latestCommand(s.commands, 2)?.request_id).toBe("c");
+    expect(latestCommand(s.commands, 9)).toBeUndefined();
+  });
+
+  it("a pending command with no answer for 10 s ends as 'bridge silent'", () => {
+    const s1 = run([sent("a", true, 2, 1000), { kind: "tick", now: 10_900 }]);
+    expect(s1.commands.a.status).toBe("pending");
+    const s2 = run([sent("a", true, 2, 1000), { kind: "tick", now: 11_100 }]);
+    expect(s2.commands.a).toMatchObject({ status: "no_answer", text: "bridge silent" });
   });
 });

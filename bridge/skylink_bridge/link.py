@@ -8,6 +8,7 @@ from __future__ import annotations
 import skylink_bridge  # noqa: F401  (sets MAVLINK20 before pymavlink loads)
 from pymavlink import mavutil
 
+from skylink_bridge.commands import CommandTracker
 from skylink_bridge.link_quality import LinkQuality
 from skylink_bridge.vehicle import AUTOPILOT_COMPONENT, VehicleState
 
@@ -27,6 +28,7 @@ RATES_US = {
     mavlink.MAVLINK_MSG_ID_VFR_HUD: 500_000,              # 2 Hz
     mavlink.MAVLINK_MSG_ID_SYS_STATUS: 1_000_000,         # 1 Hz
     mavlink.MAVLINK_MSG_ID_GPS_RAW_INT: 1_000_000,        # 1 Hz
+    mavlink.MAVLINK_MSG_ID_EXTENDED_SYS_STATE: 500_000,   # 2 Hz: on the ground or in the air (buttons)
 }
 
 
@@ -54,6 +56,8 @@ class VehicleLink:
         self._last_gcs_hb = 0.0
         self._rates_sent = False
         self.statustexts: list[tuple[int, str]] = []   # (severity, text); the reader clears it
+        self.commands = CommandTracker(self.send_command)
+        self.command_results: list[dict] = []          # finished commands; the tick drains it
 
     # --- public -----------------------------------------------------------
     def poll(self, now: float) -> None:
@@ -74,6 +78,17 @@ class VehicleLink:
     def receiving(self) -> bool:
         """Connected AND the copter has sent something since this connect."""
         return self.connected and self._last_rx > self._connected_at
+
+    def send_command(self, command_id: int, params: list[float]) -> None:
+        """COMMAND_LONG to this copter's autopilot. While disconnected it does nothing:
+        the tracker's timeout then answers "no_answer"."""
+        if not self.connected or self.state is None:
+            return
+        try:
+            self._conn.mav.command_long_send(
+                self.state.sysid, AUTOPILOT_COMPONENT, command_id, 0, *params)
+        except OSError:
+            pass   # the next poll notices the dead socket and reconnects
 
     def close(self) -> None:
         if self._conn is not None:
@@ -144,6 +159,9 @@ class VehicleLink:
                 self.quality.on_heartbeat(now)
             elif msg.get_type() == "STATUSTEXT":
                 self.statustexts.append((msg.severity, msg.text))
+                self.command_results += self.commands.on_text(msg.severity, msg.text, now)
+            elif msg.get_type() == "COMMAND_ACK":
+                self.command_results += self.commands.on_ack(msg.command, msg.result, now)
             self.state.apply(msg, now)
             if not self._rates_sent:
                 self._request_rates()

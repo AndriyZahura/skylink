@@ -136,6 +136,21 @@ pymavlink is the reference MAVLink library.
   - resume = switch back to AUTO (continues from the current waypoint);
   - stop = RTL (return home and land);
   - also: land, arm/disarm.
+  - Lesson 6 builds arm, disarm, take off (10 m), hold, return home, land; start and
+    resume need a route and move to Lesson 7 (you, 2026-12-03).
+- The drone is the source of truth (you, 2026-12-03: "we should always first hear what
+  the drone has to tell us"). Which buttons are enabled follows the drone's own landed
+  state (EXTENDED_SYS_STATE: ON_GROUND / TAKEOFF / IN_AIR / LANDING), never our guess
+  from altitude. Not heard yet = no buttons. Mapping (Claude's call): on the ground,
+  disarmed → arm; on the ground, armed → disarm, take off; any other state → hold,
+  return home, land. ArduPilot still checks every command and may refuse it.
+- Arm = switch to GUIDED, then arm (you, 2026-12-03): after RTL or LAND the drone sits
+  in a mode ArduPilot won't arm in. Two-step commands (arm, take off) are not undone
+  when a later step fails; the answer names the step instead (you: "The operator needs
+  to know what's happening"; common ground-station practice).
+- The bridge checks too, for every client, not only our screens (you, 2026-12-03:
+  "We need to think about other clients as well"): arm and take off only when the
+  drone says ON_GROUND, so no client can switch a flying drone to GUIDED by accident.
 - Route upload: the MAVLink mission handshake (MISSION_COUNT → MISSION_REQUEST_INT
   → MISSION_ITEM_INT … → MISSION_ACK). Altitudes are relative to home.
 - Chaos (you: keep, small): on command, drop a % of MAVLink packets for one drone,

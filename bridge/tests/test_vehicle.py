@@ -80,3 +80,12 @@ def test_not_finite_floats_are_unknown():
     s.apply(frame(mavlink.MAVLink_vfr_hud_message(float("nan"), float("nan"), 0, 0, 0, float("inf"))), now=1.0)
     assert s.roll_deg is None and s.yaw_deg is None and s.pitch_deg is not None
     assert s.groundspeed_ms is None and s.climb_ms is None
+
+
+@pytest.mark.parametrize("value, name", [(1, "ON_GROUND"), (2, "IN_AIR"), (3, "TAKEOFF"),
+                                         (4, "LANDING"), (0, None)])
+def test_extended_sys_state_sets_landed_state(value, name):
+    s = VehicleState(sysid=1)
+    s.landed_state = "IN_AIR"
+    assert s.apply(frame(mavlink.MAVLink_extended_sys_state_message(0, value)), now=1.0)
+    assert s.landed_state == name          # 0 = UNDEFINED: the drone doesn't know -> unknown
