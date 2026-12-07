@@ -4,6 +4,7 @@ import { LngLatBounds, MapLibreMap, type ErrorEvent, type GeoJSONSource, type Ma
 import { useEffect, useRef } from "react";
 import { arrowImage } from "./arrow.ts";
 import { loadStyle } from "./mapstyle.ts";
+import { routeLinesGeoJSON, routePointsGeoJSON } from "./routelayers.ts";
 import { linkStatus, useFleet, type FleetState } from "./store.ts";
 
 function dronesGeoJSON(s: FleetState): FeatureCollection {
@@ -59,6 +60,21 @@ export function MapView() {
         m.addSource("drones", { type: "geojson", data: dronesGeoJSON(useFleet.getState()) });
         m.addLayer({ id: "trails", type: "line", source: "trails",
           paint: { "line-color": "#2b6cb0", "line-width": 2, "line-opacity": 0.6 } });
+        // Routes under the drones: a dashed line, then numbered points; the current one big and yellow.
+        m.addSource("route-lines", { type: "geojson", data: routeLinesGeoJSON(useFleet.getState()) });
+        m.addSource("route-points", { type: "geojson", data: routePointsGeoJSON(useFleet.getState()) });
+        m.addLayer({ id: "route-lines", type: "line", source: "route-lines",
+          paint: { "line-color": "#7b3fa0", "line-width": 2, "line-dasharray": [2, 2] } });
+        m.addLayer({ id: "route-points", type: "circle", source: "route-points",
+          paint: { "circle-radius": ["case", ["get", "current"], 10, 7],
+            "circle-color": ["case", ["get", "current"], "#ffd400", "#ffffff"],
+            "circle-stroke-color": "#7b3fa0", "circle-stroke-width": 2 } });
+        if (style.glyphs) { // numbers need a font; the offline blank map has none, so circles only
+          m.addLayer({ id: "route-numbers", type: "symbol", source: "route-points",
+            layout: { "text-field": ["to-string", ["get", "n"]], "text-size": 11, "text-allow-overlap": true,
+              "text-font": ["Noto Sans Regular"] },
+            paint: { "text-color": "#3b1d4f" } });
+        }
         m.addLayer({ id: "selected", type: "circle", source: "drones", filter: ["==", ["get", "selected"], true],
           paint: { "circle-radius": 18, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#ffd400",
             "circle-stroke-width": 3 } });
@@ -80,6 +96,8 @@ export function MapView() {
           const drones = dronesGeoJSON(s);
           (m.getSource("drones") as GeoJSONSource).setData(drones);
           (m.getSource("trails") as GeoJSONSource).setData(trailsGeoJSON(s));
+          (m.getSource("route-lines") as GeoJSONSource).setData(routeLinesGeoJSON(s));
+          (m.getSource("route-points") as GeoJSONSource).setData(routePointsGeoJSON(s));
           // First time any drone has a fix: zoom to the fleet (never to 0,0).
           if (!zoomed && drones.features.length > 0) {
             const bounds = new LngLatBounds();

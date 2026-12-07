@@ -1,4 +1,4 @@
-from skylink_bridge.commands import CommandTracker
+from skylink_bridge.commands import CommandTracker, steps_for
 
 GUIDED = (176, [1, 4, 0, 0, 0, 0, 0])
 
@@ -47,7 +47,7 @@ def test_modes():
         t.start(action, action, 1, now=0.0)
     t.start("disarm", "d", 1, now=0.0)
     assert sent == [
-        (176, [1, 5, 0, 0, 0, 0, 0]),
+        (176, [1, 4, 0, 0, 0, 0, 0]),   # hold = GUIDED: holds height with no radio (user, 2026-12-07)
         (176, [1, 6, 0, 0, 0, 0, 0]),
         (176, [1, 9, 0, 0, 0, 0, 0]),
         (400, [0, 0, 0, 0, 0, 0, 0]),
@@ -209,7 +209,7 @@ def test_one_step_commands_keep_short_texts():
 
 def test_late_ack_of_a_replaced_command_is_not_the_new_ones():
     t, _ = tracker()
-    t.start("hold", "a", 1, now=0.0)                         # 176 LOITER
+    t.start("hold", "a", 1, now=0.0)                         # 176 GUIDED
     t.start("land", "b", 1, now=0.01)                        # 176 LAND, hold replaced
     assert t.on_ack(176, 4, now=0.02) == []                  # hold's FAILED: not land's
     assert t.pending.refused is None
@@ -231,3 +231,49 @@ def test_replacing_a_refused_command_expects_no_extra_ack():
     t.on_ack(400, 4, now=0.1)                                # its ACK already came
     t.start("disarm", "b", 1, now=0.2)
     assert only(t.on_ack(400, 0, now=0.3))["result"] == "accepted"
+
+
+# --- Lesson 7: start and resume -------------------------------------------------
+
+AUTO = (176, [1, 3, 0, 0, 0, 0, 0])
+
+
+def test_start_is_guided_arm_takeoff_auto():
+    assert steps_for("start") == [GUIDED, (400, [1, 0, 0, 0, 0, 0, 0]),
+                                  (22, [0, 0, 0, 0, 0, 0, 10]), AUTO]
+
+
+def test_resume_is_auto():
+    assert steps_for("resume") == [AUTO]
+
+
+def test_start_refused_at_step_4_names_it():
+    t, sent = tracker()
+    t.start("start", "a", 1, now=0.0)
+    for cmd in (176, 400, 22):
+        assert t.on_ack(cmd, 0, now=0.1) == []
+    assert sent[-1] == AUTO
+    t.on_text(2, "Auto: Missing Takeoff Cmd", now=0.2)
+    assert only(t.on_ack(176, 4, now=0.3))["text"] == (
+        "step 4/4 (switch to AUTO): FAILED: Auto: Missing Takeoff Cmd")
+
+
+# --- L6 minor: a replaced refusal's late reason (Lesson 7) ----------------------
+
+def test_reason_of_a_replaced_refusal_is_not_the_new_ones():
+    t, _ = tracker()
+    t.start("disarm", "a", 1, now=0.0)
+    t.on_ack(400, 4, now=0.2)                                # refused, its reason not here yet
+    only(t.start("land", "b", 1, now=0.3))                   # replaced: "a" answered refused
+    t.on_text(2, "Disarm: not landed", now=0.5)              # late: belongs to "a"
+    assert t.on_ack(176, 4, now=0.6) == []
+    assert only(t.check_timeouts(1.2))["text"] == "FAILED"   # no borrowed reason
+
+
+def test_text_after_the_quiet_time_counts_again():
+    t, _ = tracker()
+    t.start("disarm", "a", 1, now=0.0)
+    t.on_ack(400, 4, now=0.2)
+    t.start("land", "b", 1, now=0.3)
+    t.on_text(2, "Mode change failed", now=0.9)              # 0.6 s later: this one is land's
+    assert only(t.on_ack(176, 4, now=1.0))["text"] == "FAILED: Mode change failed"

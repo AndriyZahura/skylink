@@ -28,6 +28,7 @@ def test_full_snapshot_shape():
         "attitude": {"roll_deg": 1.0, "pitch_deg": -2.0, "yaw_deg": 90.0},
         "battery": {"pct": 87, "volts": 12.6},
         "gps": {"fix": "3D", "sats": 10},
+        "mission": {"current": None},
         "link": {"connected": True, "loss_percent": 1.5, "heartbeat_age_s": 0.4, "status": "ok"},
     }
 
@@ -50,3 +51,19 @@ def test_unknown_gps_fix_is_null():
 def test_encode_rejects_nan():
     with pytest.raises(ValueError):
         encode({"x": float("nan")})
+
+
+ROUTE = [{"lat": -35.36, "lon": 149.16, "alt_m": 15.0}, {"lat": -35.361, "lon": 149.161, "alt_m": 15.0}]
+
+
+def test_mission_current_is_an_index_into_the_route():
+    link = FakeLink(5770, full_state())
+    link.state.mission_seq = 3
+    link.mission.route = ROUTE
+    assert build_snapshot(link, seq=1, now=1.0, ts_ms=1)["mission"] == {"current": 1}
+
+
+def test_no_route_no_current_waypoint():
+    link = FakeLink(5770, full_state())
+    link.state.mission_seq = 3
+    assert build_snapshot(link, seq=1, now=1.0, ts_ms=1)["mission"] == {"current": None}

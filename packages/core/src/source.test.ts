@@ -125,6 +125,13 @@ describe("LiveSource", () => {
     expect(messages).toEqual([]);
   });
 
+  it("skips a command_result that fails its shape check (L6 minor)", () => {
+    startSource();
+    last().fire("open");
+    last().fire("message", { data: '{"type":"command_result","request_id":"r1","result":"maybe"}' });
+    expect(messages).toEqual([]);
+  });
+
   it("ignores an old socket after a reconnect", () => {
     startSource();
     const old = last();

@@ -1,6 +1,7 @@
 // Where telemetry comes from. The app only sees TelemetrySource, so a live bridge
 // (LiveSource) and a recorded flight (ReplaySource, Lesson 11) look the same.
-import type { BridgeMessage, CommandMsg } from "./protocol.ts";
+import { checkMessage } from "./check.ts";
+import type { BridgeMessage, ScreenMessage } from "./protocol.ts";
 
 export type ConnectionState = "connecting" | "open" | "reconnecting";
 
@@ -13,15 +14,8 @@ export interface SourceHandlers {
 export interface TelemetrySource {
   /** Starts delivering. Returns a function that stops it for good. */
   start(h: SourceHandlers): () => void;
-  /** Sends a command. False if it could not go out (not connected, or a replay). */
-  send(msg: CommandMsg): boolean;
-}
-
-/** Only objects with a string `type` can be bridge messages; anything else is skipped. */
-function looksLikeMessage(x: unknown): x is BridgeMessage {
-  return (
-    typeof x === "object" && x !== null && !Array.isArray(x) && typeof (x as { type?: unknown }).type === "string"
-  );
+  /** Sends a command or a route upload. False if it could not go out (not connected, or a replay). */
+  send(msg: ScreenMessage): boolean;
 }
 
 const DEFAULT_BACKOFF_MS = [1000, 2000, 5000]; // same steps as the bridge uses for copters
@@ -66,7 +60,8 @@ export class LiveSource implements TelemetrySource {
         } catch {
           return; // not JSON: skip it, keep the connection
         }
-        if (looksLikeMessage(msg)) h.onMessage(msg);
+        const checked = checkMessage(msg); // skips anything without the fields we use
+        if (checked) h.onMessage(checked);
       });
       // "close" also follows a failed connect, so one place handles both.
       ws.addEventListener("close", () => {
@@ -88,7 +83,7 @@ export class LiveSource implements TelemetrySource {
     };
   }
 
-  send(msg: CommandMsg): boolean {
+  send(msg: ScreenMessage): boolean {
     if (this.openSocket === null) return false;
     this.openSocket.send(JSON.stringify(msg));
     return true;

@@ -89,3 +89,9 @@ def test_extended_sys_state_sets_landed_state(value, name):
     s.landed_state = "IN_AIR"
     assert s.apply(frame(mavlink.MAVLink_extended_sys_state_message(0, value)), now=1.0)
     assert s.landed_state == name          # 0 = UNDEFINED: the drone doesn't know -> unknown
+
+
+def test_mission_current_sets_mission_seq():
+    s = VehicleState(sysid=1)
+    s.apply(frame(mavlink.MAVLink_mission_current_message(3)), now=1.0)
+    assert s.mission_seq == 3

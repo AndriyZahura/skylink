@@ -2,7 +2,8 @@
 // Run: pnpm -F @skylink/ws-client start (with the bridge running: cd bridge && uv run bridge)
 // Lesson 6: also sends one command, with no button rules in the way:
 //   pnpm -F @skylink/ws-client start 2 takeoff
-import { commandResultLine, eventLine, snapshotLine } from "./format.ts";
+// Lesson 7: prints `route` messages; `start 2 start` without a route shows the bridge's refusal.
+import { commandResultLine, eventLine, routeLine, snapshotLine } from "./format.ts";
 import { ACTIONS, type Action, type BridgeMessage, type CommandMsg } from "@skylink/core";
 
 const URL = process.env.SKYLINK_WS ?? "ws://127.0.0.1:8765";
@@ -49,6 +50,9 @@ ws.addEventListener("message", (event) => {
       break;
     case "command_result":
       console.log(commandResultLine(msg));
+      break;
+    case "route":
+      console.log(routeLine(msg));
       break;
     default: {
       const unknown: never = msg;

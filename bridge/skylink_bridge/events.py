@@ -5,6 +5,8 @@ it showed last call, so a change gives exactly one event, however long it lasts.
 """
 from __future__ import annotations
 
+from skylink_bridge.mission import route_index
+
 CRITICAL_STATES = {"CRITICAL", "EMERGENCY", "FLIGHT_TERMINATION"}
 
 
@@ -51,6 +53,13 @@ class EventDetector:
         for mav_severity, text in link.statustexts:
             events.append(("statustext", _statustext_severity(mav_severity), text))
         link.statustexts.clear()
+
+        route = link.mission.route
+        for seq in link.reached:
+            i = route_index(seq, route)
+            if i is not None:   # the home slot and the take off are not route points
+                events.append(("waypoint", "info", f"reached waypoint {i + 1} of {len(route)}"))
+        link.reached.clear()
 
         return [{"type": "event", "ts": ts_ms, "drone_id": s.sysid,
                  "kind": kind, "severity": sev, "text": text} for kind, sev, text in events]

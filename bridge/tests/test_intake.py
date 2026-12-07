@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from skylink_bridge.intake import bad_request_reply, parse_command
+from skylink_bridge.intake import bad_request_reply, parse_message
 
 
 def cmd(**over):
@@ -12,7 +12,7 @@ def cmd(**over):
 
 
 def test_valid_command_parses():
-    assert parse_command(cmd()) == (
+    assert parse_message(cmd()) == (
         {"type": "command", "request_id": "r1", "drone_id": 2, "action": "arm"}, None)
 
 
@@ -30,10 +30,10 @@ def test_valid_command_parses():
     cmd(request_id=""),
     cmd(request_id="x" * 65),
     cmd(request_id=7),
-    cmd(pad="x" * 2000),          # over 1 KB
+    cmd(pad="x" * 9000),          # over 8 KB
 ])
 def test_bad_input_gives_an_error_never_an_exception(text):
-    command, error = parse_command(text)
+    command, error = parse_message(text)
     assert command is None
     assert isinstance(error, str) and error
 
@@ -52,3 +52,60 @@ def test_bad_request_reply_hides_a_bad_drone_id():
 def test_no_reply_without_a_request_id():
     assert bad_request_reply("not json", "not JSON") is None
     assert bad_request_reply(cmd(request_id="x" * 65), "bad request_id") is None
+
+
+# --- Lesson 7: upload_route ---------------------------------------------------
+
+WP = {"lat": -35.36, "lon": 149.16, "alt_m": 15}
+
+
+def upload(**over):
+    base = {"type": "upload_route", "request_id": "u1", "drone_id": 2, "waypoints": [WP, WP]}
+    base.update(over)
+    return json.dumps(base)
+
+
+def test_valid_upload_parses_with_floats():
+    msg, err = parse_message(upload())
+    assert err is None
+    assert msg == {"type": "upload_route", "request_id": "u1", "drone_id": 2, "action": "upload_route",
+                   "waypoints": [{"lat": -35.36, "lon": 149.16, "alt_m": 15.0}] * 2}
+    assert isinstance(msg["waypoints"][0]["alt_m"], float)
+
+
+@pytest.mark.parametrize("text, error", [
+    (upload(waypoints=[]), "waypoints must be a list of 1-50 points"),
+    (upload(waypoints=[WP] * 51), "waypoints must be a list of 1-50 points"),
+    (upload(waypoints="here"), "waypoints must be a list of 1-50 points"),
+    (upload(waypoints=[{**WP, "alt_m": 1}]), "waypoint 1: alt_m must be 2-120 m"),
+    (upload(waypoints=[WP, {**WP, "alt_m": 121}]), "waypoint 2: alt_m must be 2-120 m"),
+    (upload(waypoints=[{**WP, "lat": 91}]), "waypoint 1: lat must be -90..90 and lon -180..180"),
+    (upload(waypoints=[{**WP, "lon": -181}]), "waypoint 1: lat must be -90..90 and lon -180..180"),
+    (upload(waypoints=[{**WP, "lat": True}]), "waypoint 1: lat, lon and alt_m must be numbers"),
+    (upload(waypoints=[{**WP, "alt_m": "15"}]), "waypoint 1: lat, lon and alt_m must be numbers"),
+    (upload(waypoints=[{"lat": -35.36, "lon": 149.16}]), "waypoint 1: lat, lon and alt_m must be numbers"),
+    (upload(waypoints=[5]), "waypoint 1: lat, lon and alt_m must be numbers"),
+    (upload(waypoints=[{**WP, "lat": 0, "lon": 0}]), "waypoint 1: 0,0 is not a real position"),
+    (upload().replace("-35.36", "NaN", 1), "waypoint 1: lat, lon and alt_m must be numbers"),
+    (upload(drone_id="2"), "drone_id must be a whole number"),
+])
+def test_bad_upload_is_explained(text, error):
+    assert parse_message(text) == (None, error)
+
+
+def test_size_limit_fits_a_long_route_but_not_more():
+    wp = {"lat": -35.363261, "lon": 149.165230, "alt_m": 15.5}
+    assert parse_message(upload(waypoints=[wp] * 50))[1] is None        # about 3 KB
+    assert len(upload(waypoints=[wp] * 50)) < 8192
+    assert parse_message(" " * 8200 + upload())[1] is not None
+
+
+def test_bad_upload_reply_names_the_action():
+    reply = json.loads(bad_request_reply(upload(waypoints=[]), "why"))
+    assert (reply["request_id"], reply["action"], reply["result"]) == ("u1", "upload_route", "bad_request")
+
+
+def test_a_huge_number_is_an_error_never_an_exception():
+    """review fix: math.isfinite(10**400) raises OverflowError."""
+    text = upload().replace("-35.36", "1" + "0" * 400, 1)
+    assert parse_message(text) == (None, "waypoint 1: lat, lon and alt_m must be numbers")

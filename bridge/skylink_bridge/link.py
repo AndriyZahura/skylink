@@ -10,6 +10,7 @@ from pymavlink import mavutil
 
 from skylink_bridge.commands import CommandTracker
 from skylink_bridge.link_quality import LinkQuality
+from skylink_bridge.mission import MissionItem, MissionUpload
 from skylink_bridge.vehicle import AUTOPILOT_COMPONENT, VehicleState
 
 mavlink = mavutil.mavlink
@@ -20,6 +21,7 @@ BACKOFF_S = [1, 2, 5]     # wait before retry 1, 2, 3+
 SILENCE_S = 5.0           # connected but nothing heard for this long -> reconnect
 GCS_HEARTBEAT_S = 1.0
 MAX_MSGS_PER_POLL = 200   # don't let one busy copter starve the others
+MISSION_TYPE = 0          # MAV_MISSION_TYPE_MISSION (fences and rally points use 1 and 2)
 
 # Message id -> interval in microseconds (SET_MESSAGE_INTERVAL).
 RATES_US = {
@@ -29,6 +31,7 @@ RATES_US = {
     mavlink.MAVLINK_MSG_ID_SYS_STATUS: 1_000_000,         # 1 Hz
     mavlink.MAVLINK_MSG_ID_GPS_RAW_INT: 1_000_000,        # 1 Hz
     mavlink.MAVLINK_MSG_ID_EXTENDED_SYS_STATE: 500_000,   # 2 Hz: on the ground or in the air (buttons)
+    mavlink.MAVLINK_MSG_ID_MISSION_CURRENT: 1_000_000,    # 1 Hz: which waypoint it flies to
 }
 
 
@@ -57,7 +60,9 @@ class VehicleLink:
         self._rates_sent = False
         self.statustexts: list[tuple[int, str]] = []   # (severity, text); the reader clears it
         self.commands = CommandTracker(self.send_command)
-        self.command_results: list[dict] = []          # finished commands; the tick drains it
+        self.command_results: list[dict] = []          # finished commands + uploads; the tick drains it
+        self.mission = MissionUpload(self.send_mission_count, self.send_mission_item)
+        self.reached: list[int] = []                   # MISSION_ITEM_REACHED seqs; the event detector drains it
 
     # --- public -----------------------------------------------------------
     def poll(self, now: float) -> None:
@@ -89,6 +94,28 @@ class VehicleLink:
                 self.state.sysid, AUTOPILOT_COMPONENT, command_id, 0, *params)
         except OSError:
             pass   # the next poll notices the dead socket and reconnects
+
+    def send_mission_count(self, count: int) -> None:
+        """MISSION_COUNT: starts an upload. Like send_command, nothing while disconnected."""
+        if not self.connected or self.state is None:
+            return
+        try:
+            self._conn.mav.mission_count_send(self.state.sysid, AUTOPILOT_COMPONENT, count, MISSION_TYPE)
+        except OSError:
+            pass
+
+    def send_mission_item(self, item: MissionItem) -> None:
+        """MISSION_ITEM_INT: one item, the one the drone asked for."""
+        if not self.connected or self.state is None:
+            return
+        try:
+            self._conn.mav.mission_item_int_send(
+                self.state.sysid, AUTOPILOT_COMPONENT, item.seq, item.frame, item.command,
+                0, 1,   # current: no; autocontinue: yes, go on to the next item
+                item.param1, item.param2, item.param3, item.param4, item.x, item.y, item.z,
+                MISSION_TYPE)
+        except OSError:
+            pass
 
     def close(self) -> None:
         if self._conn is not None:
@@ -162,6 +189,14 @@ class VehicleLink:
                 self.command_results += self.commands.on_text(msg.severity, msg.text, now)
             elif msg.get_type() == "COMMAND_ACK":
                 self.command_results += self.commands.on_ack(msg.command, msg.result, now)
+            elif msg.get_type() in ("MISSION_REQUEST_INT", "MISSION_REQUEST"):
+                if msg.mission_type == MISSION_TYPE:
+                    self.command_results += self.mission.on_request(msg.seq, now)
+            elif msg.get_type() == "MISSION_ACK":
+                if msg.mission_type == MISSION_TYPE:
+                    self.command_results += self.mission.on_ack(msg.type, now)
+            elif msg.get_type() == "MISSION_ITEM_REACHED":
+                self.reached.append(msg.seq)
             self.state.apply(msg, now)
             if not self._rates_sent:
                 self._request_rates()

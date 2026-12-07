@@ -1,5 +1,5 @@
 // Turns bridge messages into one printable line each.
-import type { CommandResult, DroneEvent, Snapshot } from "@skylink/core";
+import type { CommandResult, DroneEvent, RouteMsg, Snapshot } from "@skylink/core";
 
 const DASH = "–";
 
@@ -36,4 +36,10 @@ export function eventLine(e: DroneEvent): string {
 export function commandResultLine(r: CommandResult): string {
   const text = r.text ? ` (${r.text})` : "";
   return `>>> drone ${r.drone_id ?? DASH} ${r.action || DASH}: ${r.result.toUpperCase()}${text}  [${r.request_id}]`;
+}
+
+export function routeLine(m: RouteMsg): string {
+  return m.waypoints === null
+    ? `drone ${m.drone_id} route: unknown (last upload failed)`
+    : `drone ${m.drone_id} route: ${m.waypoints.length} points`;
 }

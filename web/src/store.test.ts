@@ -127,3 +127,35 @@ describe("commands", () => {
     expect(s2.commands.a).toMatchObject({ status: "no_answer", text: "bridge silent" });
   });
 });
+
+describe("routes (Lesson 7)", () => {
+  const wps = [{ lat: -35.36, lon: 149.17, alt_m: 15 }, { lat: -35.361, lon: 149.171, alt_m: 15 }];
+  const route = (waypoints: typeof wps | null, drone_id = 2): Input =>
+    ({ kind: "message", at: 0, msg: { type: "route", drone_id, waypoints } });
+
+  it("a route message sets that drone's route", () => {
+    const s = run([route(wps), route(null, 3)]);
+    expect(s.routes[2]).toEqual(wps);
+    expect(s.routes[3]).toBeNull();
+  });
+
+  it("a new connection forgets routes: the bridge sends again the ones it knows", () => {
+    // A restarted bridge knows no routes; keeping ours would enable Start for a route it forgot.
+    const s = run([route(wps), { kind: "state", state: "reconnecting", retryInMs: 1000 }]);
+    expect(s.routes[2]).toEqual(wps); // still shown while we wait
+    expect(run([route(wps), { kind: "state", state: "open" }]).routes).toEqual({});
+  });
+
+  it("a failed upload's null replaces the old route: unknown now", () => {
+    expect(run([route(wps), route(null)]).routes[2]).toBeNull();
+  });
+
+  it("an upload is tracked like a command", () => {
+    const s = run([
+      { kind: "sent", request_id: "u", drone_id: 2, action: "upload_route", ok: true, at: 0 },
+      { kind: "message", at: 0, msg: { type: "command_result", request_id: "u", drone_id: 2,
+        action: "upload_route", result: "accepted", text: "" } },
+    ]);
+    expect(s.commands.u).toMatchObject({ action: "upload_route", status: "accepted" });
+  });
+});

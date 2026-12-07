@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 
+from skylink_bridge.mission import route_index
+
 # GPS_FIX_TYPE: 0 no GPS, 1 no fix, 2 2D, 3 3D, 4 DGPS, 5 RTK float, 6 RTK fixed.
 GPS_FIX_NAMES = {0: "none", 1: "nofix", 2: "2D", 3: "3D", 4: "DGPS", 5: "RTKf", 6: "RTK"}
 
@@ -24,6 +26,8 @@ def build_snapshot(link, seq: int, now: float, ts_ms: int) -> dict | None:
         "battery": {"pct": s.battery_pct, "volts": s.battery_v},
         "gps": {"fix": None if s.gps_fix is None else GPS_FIX_NAMES.get(s.gps_fix, str(s.gps_fix)),
                 "sats": s.sats},
+        # Index into the route's points (the `route` message), not MAVLink's item number.
+        "mission": {"current": route_index(s.mission_seq, link.mission.route)},
         "link": {
             "connected": link.receiving,
             # No data -> no loss number. 0 % would claim a perfect link.

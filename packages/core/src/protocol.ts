@@ -28,6 +28,8 @@ export type Snapshot = {
   attitude: { roll_deg: number | null; pitch_deg: number | null; yaw_deg: number | null };
   battery: { pct: number | null; volts: number | null };
   gps: { fix: string | null; sats: number | null };
+  /** current: index into this drone's route (the `route` message); null = not flying to a route point. */
+  mission: { current: number | null };
   link: {
     connected: boolean;
     loss_percent: number | null;   // null while disconnected
@@ -48,12 +50,13 @@ export type DroneEvent = {
     | "disarmed"
     | "system_status"
     | "statustext"
-    | "command";
+    | "command"
+    | "waypoint";
   severity: "info" | "warning" | "critical";
   text: string;
 };
 
-export const ACTIONS = ["arm", "disarm", "takeoff", "hold", "rtl", "land"] as const;
+export const ACTIONS = ["arm", "disarm", "takeoff", "hold", "rtl", "land", "start", "resume"] as const;
 export type Action = (typeof ACTIONS)[number];
 
 /** Screen -> bridge. */
@@ -64,14 +67,35 @@ export type CommandMsg = {
   action: Action;
 };
 
-/** Bridge -> only the screen that sent the command. */
+/** One route point. alt_m is above home, not above sea level. */
+export type Waypoint = { lat: number; lon: number; alt_m: number };
+
+/** Screen -> bridge. The answer is a command_result with action "upload_route". */
+export type UploadRouteMsg = {
+  type: "upload_route";
+  request_id: string;
+  drone_id: number;
+  waypoints: Waypoint[]; // 1-50 points, alt_m 2-120
+};
+
+export type ScreenMessage = CommandMsg | UploadRouteMsg;
+
+export const COMMAND_RESULTS = [
+  "accepted", "refused", "no_answer", "superseded", "bad_request", "unknown_drone", "error",
+] as const;
+
+/** Bridge -> only the screen that sent the command (or upload). */
 export type CommandResult = {
   type: "command_result";
   request_id: string;
   drone_id: number | null; // null only in a bad_request with a bad drone_id
-  action: string; // "" in a bad_request with a bad action
-  result: "accepted" | "refused" | "no_answer" | "superseded" | "bad_request" | "unknown_drone" | "error";
+  action: string; // an Action, "upload_route", or "" in a bad_request with a bad action
+  result: (typeof COMMAND_RESULTS)[number];
   text: string; // e.g. "FAILED: Arm: Throttle too high"
 };
 
-export type BridgeMessage = Snapshot | DroneEvent | CommandResult;
+/** Bridge -> everyone: the last route this drone ACCEPTED. Sent on connect and on every change.
+ *  null = unknown (a failed upload: we can't say what the drone holds). */
+export type RouteMsg = { type: "route"; drone_id: number; waypoints: Waypoint[] | null };
+
+export type BridgeMessage = Snapshot | DroneEvent | CommandResult | RouteMsg;

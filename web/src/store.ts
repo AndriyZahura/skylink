@@ -1,6 +1,6 @@
 // All page state, changed only by reduce(). Components read slices with useFleet(selector).
 import { hasFix, SeqTracker, type Action, type BridgeMessage, type CommandResult,
-  type ConnectionState, type Snapshot, type TelemetrySource } from "@skylink/core";
+  type ConnectionState, type Snapshot, type TelemetrySource, type Waypoint } from "@skylink/core";
 import { create } from "zustand";
 
 export const TRAIL_POINTS = 50; // ≈ 10 s at 5 Hz: enough to see where a drone came from
@@ -17,10 +17,13 @@ export type DroneView = {
   receivedAt: number; // page clock (performance.now, monotonic) when its last snapshot arrived
 };
 
+/** What the operator asked for: a command, or a route upload (answered the same way). */
+export type Request = Action | "upload_route";
+
 export type CommandView = {
   request_id: string;
   drone_id: number;
-  action: Action;
+  action: Request;
   status: "pending" | CommandResult["result"];
   text: string;
   sentAt: number; // page clock (performance.now)
@@ -33,6 +36,9 @@ export type FleetState = {
   selectedId: number | null;
   now: number; // page clock, moved by "tick" so staleness shows even when nothing arrives
   commands: Record<string, CommandView>; // request_id -> command; oldest first
+  // drone_id -> the last route it ACCEPTED, as the bridge tells us. null = unknown (failed upload);
+  // missing = the bridge never told us one (none uploaded since it started).
+  routes: Record<number, Waypoint[] | null>;
 };
 
 export type Input =
@@ -40,10 +46,10 @@ export type Input =
   | { kind: "tick"; now: number }
   | { kind: "state"; state: ConnectionState; retryInMs?: number }
   | { kind: "select"; droneId: number | null }
-  | { kind: "sent"; request_id: string; drone_id: number; action: Action; ok: boolean; at: number };
+  | { kind: "sent"; request_id: string; drone_id: number; action: Request; ok: boolean; at: number };
 
 export const initialFleet: FleetState = {
-  connection: "connecting", retryInMs: null, drones: {}, selectedId: null, now: 0, commands: {},
+  connection: "connecting", retryInMs: null, drones: {}, selectedId: null, now: 0, commands: {}, routes: {},
 };
 
 export function reduce(s: FleetState, input: Input, seq: SeqTracker): FleetState {
@@ -55,6 +61,9 @@ export function reduce(s: FleetState, input: Input, seq: SeqTracker): FleetState
         retryInMs: input.retryInMs ?? null,
         // The bridge answers on the connection that asked. That one is gone, so no answer will come.
         commands: input.state === "open" ? s.commands : endPending(s.commands, "connection lost"),
+        // A new connection may be a restarted bridge that knows no routes. Forget ours: right
+        // after "open" the bridge sends every route it does know.
+        routes: input.state === "open" ? {} : s.routes,
       };
     case "sent": {
       const { request_id, drone_id, action, ok, at } = input;
@@ -75,7 +84,8 @@ export function reduce(s: FleetState, input: Input, seq: SeqTracker): FleetState
         if (!cmd) return s; // not ours (or long forgotten)
         return { ...s, commands: { ...s.commands, [m.request_id]: { ...cmd, status: m.result, text: m.text } } };
       }
-      if (m.type !== "snapshot") return s; // events: Lesson 9
+      if (m.type === "route") return { ...s, routes: { ...s.routes, [m.drone_id]: m.waypoints } };
+      if (m.type !== "snapshot") return s; // events: Lesson 10
       seq.see(m.drone_id, m.seq);
       const old = s.drones[m.drone_id];
       return {
@@ -173,4 +183,13 @@ export function sendCommand(droneId: number, action: Action): void {
   const request_id = crypto.randomUUID();
   const ok = activeSource?.send({ type: "command", request_id, drone_id: droneId, action }) ?? false;
   useFleet.getState().dispatch({ kind: "sent", request_id, drone_id: droneId, action, ok, at: performance.now() });
+}
+
+/** Sends a route. The answer is a command_result; if accepted, a `route` message follows for everyone. */
+export function uploadRoute(droneId: number, waypoints: Waypoint[]): void {
+  const request_id = crypto.randomUUID();
+  const ok = activeSource?.send({ type: "upload_route", request_id, drone_id: droneId, waypoints }) ?? false;
+  useFleet.getState().dispatch({
+    kind: "sent", request_id, drone_id: droneId, action: "upload_route", ok, at: performance.now(),
+  });
 }

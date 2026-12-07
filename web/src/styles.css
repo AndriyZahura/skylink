@@ -50,6 +50,8 @@ body { font: 14px/1.4 system-ui, sans-serif; color: #1d2330; background: #f4f5f7
 .command-buttons button:hover:not(:disabled) { background: #e3e8ef; }
 .command-buttons button:disabled { color: #a3abb8; cursor: not-allowed; }
 .command-status { font-size: 13px; color: #5a6475; }
+.command-hint { font-size: 12px; color: #7a5b00; }
+.command-buttons button.upload { border-style: dashed; }
 .command-status.accepted { color: #1f7a3a; }
 .command-status.refused, .command-status.no_answer, .command-status.bad_request,
 .command-status.unknown_drone, .command-status.error { color: #b3261e; }

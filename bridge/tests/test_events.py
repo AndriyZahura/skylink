@@ -90,3 +90,14 @@ def test_fields_filled_after_first_sight_are_silent():
     d.check(link, ts_ms=1)
     link.state.mode, link.state.armed, link.state.system_status = "STABILIZE", False, "STANDBY"
     assert d.check(link, ts_ms=2) == []
+
+
+def test_waypoint_reached_events():
+    d, link = EventDetector(), make()
+    d.check(link, ts_ms=1)
+    link.mission.route = [{"lat": 1, "lon": 1, "alt_m": 15}, {"lat": 2, "lon": 2, "alt_m": 15}]
+    link.reached = [1, 2]                   # 1 = the take off item: not a route point
+    events = d.check(link, ts_ms=2)
+    assert [(e["kind"], e["severity"], e["text"]) for e in events] == [
+        ("waypoint", "info", "reached waypoint 1 of 2")]
+    assert link.reached == []

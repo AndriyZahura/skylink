@@ -23,14 +23,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-ACTIONS = ("arm", "disarm", "takeoff", "hold", "rtl", "land")
+ACTIONS = ("arm", "disarm", "takeoff", "hold", "rtl", "land", "start", "resume")
 
 ARM_DISARM = 400      # MAV_CMD_COMPONENT_ARM_DISARM
 DO_SET_MODE = 176     # MAV_CMD_DO_SET_MODE
 NAV_TAKEOFF = 22      # MAV_CMD_NAV_TAKEOFF
 CUSTOM_MODE = 1       # DO_SET_MODE param1: "param2 is the autopilot's own mode number"
 
-COPTER_MODES = {"guided": 4, "hold": 5, "rtl": 6, "land": 9}   # hold = LOITER
+# hold = GUIDED (user, 2026-12-07): it holds position AND height with no radio. LOITER takes
+# its height from the pilot's throttle stick; with no radio (our sim) that reads as "down",
+# so a LOITER drone sinks and lands.
+COPTER_MODES = {"auto": 3, "guided": 4, "hold": 4, "rtl": 6, "land": 9}
 TAKEOFF_ALT_M = 10
 TIMEOUT_S = 3.0
 REASON_WAIT_S = 0.5   # after a refusal, how long we wait for the drone to say why
@@ -49,7 +52,8 @@ def _mode(mode: int) -> Step:
 
 
 GUIDED = _mode(COPTER_MODES["guided"])
-MODE_NAMES = {4: "GUIDED", 5: "LOITER", 6: "RTL", 9: "LAND"}
+AUTO = _mode(COPTER_MODES["auto"])          # fly the uploaded route
+MODE_NAMES = {3: "AUTO", 4: "GUIDED", 5: "LOITER", 6: "RTL", 9: "LAND"}
 
 
 def step_name(step: Step) -> str:
@@ -72,6 +76,11 @@ def steps_for(action: str) -> list[Step]:
         return [(ARM_DISARM, [0, 0, 0, 0, 0, 0, 0])]
     if action == "takeoff":   # ArduPilot only takes off in GUIDED
         return [GUIDED, (NAV_TAKEOFF, [0, 0, 0, 0, 0, 0, TAKEOFF_ALT_M])]
+    if action == "start":     # needs a route on the drone (the bridge checks): climb, then fly it
+        return [GUIDED, (ARM_DISARM, [1, 0, 0, 0, 0, 0, 0]),
+                (NAV_TAKEOFF, [0, 0, 0, 0, 0, 0, TAKEOFF_ALT_M]), AUTO]
+    if action == "resume":    # AUTO again: the drone goes on from the waypoint it was flying to
+        return [AUTO]
     if action in ("hold", "rtl", "land"):
         return [_mode(COPTER_MODES[action])]
     raise ValueError(f"unknown action {action!r}")
@@ -115,6 +124,9 @@ class CommandTracker:
         # ACKs still owed to commands we replaced: command id -> expiry times.
         # The drone answers in order, so the next ACK with that id is the old one's.
         self._owed: dict[int, list[float]] = {}
+        # After replacing a refusal whose reason hadn't come yet, that reason may still be
+        # on its way. Texts before this time belong to the old command, not the new one.
+        self._quiet_until = 0.0
 
     def start(self, action: str, request_id: str, client_id: int, now: float) -> list[dict]:
         out = []
@@ -122,6 +134,8 @@ class CommandTracker:
             old = self.pending
             if old.refused:                    # its ACK already came
                 out.append(old.refusal())
+                if old.reason is None:         # ...but not its reason: don't lend it to the new one
+                    self._quiet_until = now + REASON_WAIT_S
             else:                              # its ACK may still be on the way
                 self._owed.setdefault(old.command_id, []).append(now + TIMEOUT_S)
                 out.append(old.result("superseded", f"replaced by {action}"))
@@ -155,6 +169,8 @@ class CommandTracker:
         is kept as the reason, in case this step is refused."""
         p = self.pending
         if p is None or severity > REASON_MAX_SEVERITY or p.reason is not None:
+            return []
+        if now < self._quiet_until:            # probably the replaced command's late reason
             return []
         p.reason = text
         return self._finish(p.refusal()) if p.refused else []

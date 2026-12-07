@@ -132,12 +132,20 @@ pymavlink is the reference MAVLink library.
   from sequence-number gaps over the last 5 s, and time since the last HEARTBEAT.
 - Commands from the browser:
   - start = upload route if needed, arm, take off, switch to AUTO;
-  - pause = switch to LOITER (hold position);
+  - pause = switch to GUIDED (hold position and height). Was LOITER until 2026-12-07: the
+    Lesson 7 live check showed LOITER takes its height from the pilot's throttle stick, and
+    with no radio (our sim, or a drone flown only from the screen) the drone sinks and lands.
+    You chose GUIDED (2026-12-07: "we don't want to fly nowhere while we upload"); in GUIDED
+    the ground station steers, and a pilot can still take over with the radio's mode switch;
   - resume = switch back to AUTO (continues from the current waypoint);
   - stop = RTL (return home and land);
   - also: land, arm/disarm.
   - Lesson 6 builds arm, disarm, take off (10 m), hold, return home, land; start and
-    resume need a route and move to Lesson 7 (you, 2026-12-03).
+    resume need a route and move to Lesson 7 (you, 2026-12-03). Lesson 7 builds them
+    with the upload handshake and a fixed demo route; the editor is Lesson 8.
+  - Start with no route on the drone is refused, never uploaded for you (you, 2026-12-07:
+    "We should not even allow start unless we know what to start"). The page disables
+    Start and says why; the bridge refuses it for every client too.
 - The drone is the source of truth (you, 2026-12-03: "we should always first hear what
   the drone has to tell us"). Which buttons are enabled follows the drone's own landed
   state (EXTENDED_SYS_STATE: ON_GROUND / TAKEOFF / IN_AIR / LANDING), never our guess
@@ -203,7 +211,7 @@ pymavlink is the reference MAVLink library.
   as lines with numbered waypoints; current waypoint highlighted.
 - Route editor: pick a drone, click to add waypoints, drag to move, delete, set
   altitude per waypoint, upload, start.
-- Route changes (you): only while the drone is paused (LOITER) or on the ground.
+- Route changes (you): only while the drone is paused (Hold = GUIDED in the air) or on the ground.
   Pause → edit → upload → resume; the drone flies the new route from its first
   waypoint. No edits while it flies in AUTO.
 - Far-away imports (you: always warn): if an imported route is far from the
@@ -265,23 +273,29 @@ pymavlink is the reference MAVLink library.
    - **Retro 1 (gate, you):** 42 questions (7 from each of Lessons 1–6), run by
      the learning session. Lesson 7 starts only after it is passed. A miss means a
      re-teach and re-test of only the weak topics. About 1.5 h.
-7. Route editor + upload handshake.
-8. Route files: `.plan`, `.waypoints`, KML.
-9. Alerts, event stream, chaos / bad-link switch.
-10. Recorder + demo flights.
-11. Public page (ReplaySource) + GitHub Pages deploy. The public GitHub repo is
+7. Upload handshake + start / resume + the route drawn on the map (one fixed demo
+   patrol, no editor yet).
+8. Route editor (click to add, drag, delete, altitude per waypoint, upload). If time
+   runs short, drag and per-waypoint altitude are cut first.
+   - Split (you, 2026-12-04: "Yes, let's go A"): the full Lesson 7 was about 3–4 h of
+     reading, over the 1–2 h lesson size. Costs one more lesson + exam (about 1.5 h).
+9. Route files: `.plan`, `.waypoints`, KML.
+10. Alerts, event stream, chaos / bad-link switch.
+11. Recorder + demo flights.
+12. Public page (ReplaySource) + GitHub Pages deploy. The public GitHub repo is
     created only when you ask; until then everything stays local, and the deploy
     workflow is written and checked here first.
-12. README v1 with architecture diagram.
-    - **Retro 2 (gate, you):** 42 questions on Lessons 7–12, run by the learning
+13. README v1 with architecture diagram.
+    - **Retro 2 (gate, you):** 42 questions on Lessons 7–13, run by the learning
       session. The README is not released until it is passed. Same re-teach rule.
       About 1.5 h.
 
 Each lesson ends with a 10-question exam in the learning session (weighted to weak
 zones, including repo-map and code-reading questions), about 30–40 min.
 
-Estimate: about 27–29 h of your time (lessons 18–20 h + 11 lesson exams ≈ 5.5 h +
-two retros 3 h). Above the 16 h target; see section 5.
+Estimate: about 28–30 h of your time (lessons 19–21 h + 12 lesson exams ≈ 6 h +
+two retros 3 h; the Lesson 7/8 split added about 1.5 h). Above the 16 h target; see
+section 5.
 
 ## 12. Known gaps (for "what I'd add next")
 

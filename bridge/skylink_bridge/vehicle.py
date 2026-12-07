@@ -37,6 +37,7 @@ class VehicleState:
     battery_v: float | None = None
     gps_fix: int | None = None
     sats: int | None = None
+    mission_seq: int | None = None     # mission item it is flying to (MISSION_CURRENT)
     msg_times: dict[str, float] = field(default_factory=dict)
 
     def apply(self, msg, now: float) -> bool:
@@ -107,6 +108,10 @@ def _extended_sys_state(s: VehicleState, m) -> None:
     s.landed_state = None if m.landed_state == 0 else _enum_name("MAV_LANDED_STATE", m.landed_state)
 
 
+def _mission_current(s: VehicleState, m) -> None:
+    s.mission_seq = m.seq
+
+
 _HANDLERS = {
     "HEARTBEAT": _heartbeat,
     "GLOBAL_POSITION_INT": _global_position,
@@ -115,4 +120,5 @@ _HANDLERS = {
     "GPS_RAW_INT": _gps_raw,
     "VFR_HUD": _vfr_hud,
     "EXTENDED_SYS_STATE": _extended_sys_state,
+    "MISSION_CURRENT": _mission_current,
 }

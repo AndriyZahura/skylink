@@ -28,6 +28,7 @@ type Snapshot = {
   attitude: { roll_deg: number | null; pitch_deg: number | null; yaw_deg: number | null };
   battery:  { pct: number | null; volts: number | null };
   gps:      { fix: string | null; sats: number | null };
+  mission:  { current: number | null };   // index into this drone's `route` (0 = first point)
   link:     { connected: boolean; loss_percent: number | null;
               heartbeat_age_s: number | null; status: string };
 };
@@ -35,6 +36,9 @@ type Snapshot = {
 
 Rules:
 - `null` = not known (yet). Never a fake value like 0 or −1.
+- Coordinates: latitude first everywhere (`lat, lon`), like MAVLink. The one
+  exception is GeoJSON arrays inside the dashboard's map code, which are `[lon, lat]`
+  (x before y). Decided after the Lesson 7 seeded bug (user, 2026-12-07).
 - `alt_m` is above home. `heading_deg` 0–360. Speeds in m/s.
 - Strings come from MAVLink names without the prefix: `vehicle_type` "QUADROTOR",
   `mode` "LOITER", `system_status` (MAV_STATE) "STANDBY" / "ACTIVE" / "CRITICAL"…,
@@ -45,6 +49,9 @@ Rules:
   TCP link drops, or after 5 s with no data on an open link. While it is false:
   `loss_percent` is `null`, `heartbeat_age_s` keeps growing, and every other
   group keeps its last known value (the last place the drone was seen).
+- `mission.current` is the route point the drone is flying to (MISSION_CURRENT, asked
+  at 1 Hz), as an index into the `route` message's `waypoints`. `null` while it flies
+  to no route point (the take off, no known route).
 - A drone that has never sent anything gets no snapshot (`drone_id` is its
   sysid, and that is unknown until its first message).
 
@@ -56,7 +63,7 @@ type DroneEvent = {
   ts: number;
   drone_id: number;
   kind: "link_lost" | "link_restored" | "mode" | "armed" | "disarmed" | "system_status" | "statustext"
-      | "command";
+      | "command" | "waypoint";   // waypoint: "reached waypoint 2 of 4" (MISSION_ITEM_REACHED)
   severity: "info" | "warning" | "critical";
   text: string;      // ready to show, e.g. "mode STABILIZE → LOITER"
 };
@@ -75,6 +82,21 @@ type DroneEvent = {
 No event on the first message from a drone; that only sets the starting point.
 Events are not replayed to clients that connect later.
 
+### `route`: the route a drone accepted
+
+```ts
+type Waypoint = { lat: number; lon: number; alt_m: number };   // alt_m above home
+type RouteMsg = { type: "route"; drone_id: number; waypoints: Waypoint[] | null };
+```
+
+- Sent to everyone when a drone ACCEPTS an upload, and to each new client at once
+  (a page reload or a second screen sees routes already flying).
+- `waypoints: null` = unknown: the last upload failed, so we can't say what the
+  drone holds. Start is refused until an upload succeeds.
+- No `route` for a drone = nothing uploaded since the bridge started. The bridge
+  doesn't read the mission back from the drone (stretch goal), so after a bridge
+  restart the route must be uploaded again.
+
 ## Screen → bridge
 
 ### `command`: do something
@@ -84,7 +106,7 @@ type CommandMsg = {
   type: "command";
   request_id: string;   // 1–64 chars, made by the client; the answer carries it back
   drone_id: number;
-  action: "arm" | "disarm" | "takeoff" | "hold" | "rtl" | "land";
+  action: "arm" | "disarm" | "takeoff" | "hold" | "rtl" | "land" | "start" | "resume";
 };
 ```
 
@@ -93,7 +115,10 @@ type CommandMsg = {
 | `arm` | DO_SET_MODE (176) GUIDED, then on ACCEPTED ARM_DISARM (400) param1 1 (never forced). ArduPilot won't arm in RTL or LAND, where a drone sits after landing |
 | `disarm` | ARM_DISARM (400), param1 0 (never forced) |
 | `takeoff` | DO_SET_MODE (176) GUIDED, then on ACCEPTED NAV_TAKEOFF (22) to 10 m |
-| `hold` / `rtl` / `land` | DO_SET_MODE (176) LOITER / RTL / LAND |
+| `hold` | DO_SET_MODE (176) GUIDED: stop and keep position and height. Not LOITER: LOITER takes its height from the pilot's throttle stick, and with no radio the drone sinks and lands |
+| `rtl` / `land` | DO_SET_MODE (176) RTL / LAND |
+| `start` | GUIDED, then ARM, then NAV_TAKEOFF to 10 m, then DO_SET_MODE AUTO (fly the route) |
+| `resume` | DO_SET_MODE (176) AUTO: the drone goes on from the point it was flying to |
 
 - The bridge matches the drone's COMMAND_ACK by command id. IN_PROGRESS keeps
   waiting. No answer within 3 s (per step) → `no_answer`.
@@ -106,10 +131,52 @@ type CommandMsg = {
 - `arm` and `takeoff` start by switching to GUIDED. The bridge refuses them (for
   every client) unless the drone says `landed_state` ON_GROUND: "drone is not on
   the ground". That refusal leaves any pending command running.
+- `start` and `resume` need a known route: "no route on this drone: upload one
+  first" (user, 2026-12-07: never start without knowing what). `start` also needs
+  ON_GROUND (it starts with GUIDED). `resume` is refused on the ground: "drone is
+  on the ground: use Start".
 - One pending command per drone. A new one replaces it, and the old one is
-  answered `superseded` ("last command wins").
-- A message bigger than 1 KB, not JSON, or with a wrong field gets `bad_request`
+  answered `superseded` ("last command wins"). If the old one was refused and its
+  reason hadn't come yet, texts in the next 0.5 s are not taken as the new one's
+  reason: they most likely belong to the old one.
+- A message bigger than 8 KB, not JSON, or with a wrong field gets `bad_request`
   if it has a usable `request_id`, else it is skipped. It never reaches a drone.
+
+### `upload_route`: give a drone a route
+
+```ts
+type UploadRouteMsg = {
+  type: "upload_route";
+  request_id: string;
+  drone_id: number;
+  waypoints: Waypoint[];   // 1–50 points; lat −90..90, lon −180..180, not 0/0; alt_m 2–120
+};
+```
+
+The answer is a `command_result` with `action: "upload_route"`. If accepted, a
+`route` message goes to everyone.
+
+The bridge refuses an upload unless the drone is ON_GROUND or holding (GUIDED and IN_AIR; routes
+never change under a drone flying one, spec 8.4), or when it has no GPS position.
+A second upload while one runs is refused ("upload already in progress").
+Start/Resume and an upload never overlap on one drone (the drone rewrites its
+mission item by item, so AUTO mid-upload would fly half old, half new):
+- `start` / `resume` during an upload: "route upload in progress: wait for it";
+- an upload while `start` / `resume` runs: "start is running: wait for it";
+- an upload while the drone is armed in AUTO (also the ~1 s after Start when it
+  still says ON_GROUND): "drone is flying its route: Hold first".
+
+What the drone gets: item 0 = home slot (ArduPilot overwrites it), item 1 = take
+off to 10 m, items 2… = one NAV_WAYPOINT per point, altitudes above home. The
+MAVLink handshake:
+
+1. Bridge → MISSION_COUNT (number of items).
+2. Drone → MISSION_REQUEST_INT (item i). The drone pulls: it sets the pace and
+   names the exact item it is missing, so a lost item costs one repeat.
+3. Bridge → MISSION_ITEM_INT (item i). Repeat 2–3 until the drone has them all.
+4. Drone → MISSION_ACK: accepted, or the reason (e.g. `MISSION_DENIED` → `refused`).
+5. Quiet for 1.5 s → the bridge repeats its last message; 3 repeats in a row, or
+   8 s in all → `no_answer`. A failed upload makes the route unknown (`null`).
 
 ## Bridge → the asking screen only
 
@@ -120,7 +187,7 @@ type CommandResult = {
   type: "command_result";
   request_id: string;
   drone_id: number | null;   // null only in a bad_request with a bad drone_id
-  action: string;            // "" in a bad_request with a bad action
+  action: string;            // an action, "upload_route", or "" in a bad_request with a bad action
   result: "accepted" | "refused" | "no_answer" | "superseded" | "bad_request" | "unknown_drone"
         | "error";           // error: the bridge itself failed while handling it
   text: string;              // refused: MAV_RESULT name + the drone's reason, e.g.
@@ -137,4 +204,4 @@ any web page open in the browser could open `ws://127.0.0.1:8765`. Allowed:
 `http://127.0.0.1:5173`, `http://localhost:5173`, no Origin at all (Node tools),
 and the comma list in env `SKYLINK_ORIGINS`. Anything else gets HTTP 403.
 
-`upload_route` and `chaos`: coming in Lessons 7 and 9.
+`chaos`: coming in Lesson 10.

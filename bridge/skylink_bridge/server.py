@@ -19,7 +19,7 @@ from typing import Callable
 from websockets.asyncio.server import ServerConnection, broadcast
 from websockets.exceptions import ConnectionClosed
 
-from skylink_bridge.intake import bad_request_reply, command_result, parse_command
+from skylink_bridge.intake import bad_request_reply, command_result, parse_message
 
 DASHBOARD_ORIGINS = ["http://127.0.0.1:5173", "http://localhost:5173"]
 
@@ -31,11 +31,12 @@ def allowed_origins() -> list[str | None]:
 
 
 class Hub:
-    def __init__(self, on_command: Callable[[dict, int], None] | None = None) -> None:
+    def __init__(self, on_message: Callable[[dict, int], None] | None = None) -> None:
         self.clients: set[ServerConnection] = set()
         self.by_id: dict[int, ServerConnection] = {}   # client_id -> connection
         self.latest: dict[int, str] = {}   # drone_id -> last encoded snapshot
-        self.on_command = on_command
+        self.routes: dict[int, tuple[int, str]] = {}   # drone_id -> (route version, encoded route)
+        self.on_message = on_message
         self._next_id = 1
 
     async def handler(self, ws: ServerConnection) -> None:
@@ -47,6 +48,8 @@ class Hub:
         self.by_id[client_id] = ws
         for text in self.latest.values():
             broadcast([ws], text)
+        for _, text in self.routes.values():   # routes already flying (page reload, 2nd screen)
+            broadcast([ws], text)
         try:
             async for text in ws:
                 self._on_message(text, client_id)
@@ -57,16 +60,16 @@ class Hub:
             self.by_id.pop(client_id, None)
 
     def _on_message(self, text, client_id: int) -> None:
-        command, error = parse_command(text)
+        command, error = parse_message(text)
         if error is not None:
             reply = bad_request_reply(text, error)
             if reply is not None:
                 self.send_to(client_id, reply)
             return
-        if self.on_command is None:
+        if self.on_message is None:
             return
         try:
-            self.on_command(command, client_id)
+            self.on_message(command, client_id)
         except Exception as e:  # noqa: BLE001 — a bug here must not drop the client
             print(f"client #{client_id}: command failed: {e.__class__.__name__}: {e}",
                   file=sys.stderr)
@@ -83,6 +86,17 @@ class Hub:
 
     def publish_snapshot(self, drone_id: int, text: str) -> None:
         self.latest[drone_id] = text
+        self.publish(text)
+
+    def route_version(self, drone_id: int) -> int:
+        """Which version of this drone's route the screens have (0 = none sent yet)."""
+        return self.routes.get(drone_id, (0, ""))[0]
+
+    def publish_route(self, drone_id: int, version: int, text: str) -> None:
+        """Send a route to everyone, once per version, and keep it for late screens."""
+        if self.route_version(drone_id) == version:
+            return
+        self.routes[drone_id] = (version, text)
         self.publish(text)
 
     def publish(self, text: str) -> None:

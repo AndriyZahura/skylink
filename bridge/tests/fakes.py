@@ -2,6 +2,7 @@
 from dataclasses import dataclass, field
 
 from skylink_bridge.commands import CommandTracker
+from skylink_bridge.mission import MissionUpload
 from skylink_bridge.vehicle import VehicleState
 
 
@@ -28,6 +29,11 @@ class FakeLink:
     sent: list = field(default_factory=list)            # (command_id, params) "sent" to the copter
     command_results: list = field(default_factory=list)
     commands: CommandTracker = None
+    mission: MissionUpload = None
+    count_sent: list = field(default_factory=list)      # MISSION_COUNTs "sent"
+    items_sent: list = field(default_factory=list)      # MISSION_ITEM_INT seqs "sent"
+    reached: list = field(default_factory=list)
 
     def __post_init__(self):
         self.commands = CommandTracker(lambda cmd, params: self.sent.append((cmd, params)))
+        self.mission = MissionUpload(self.count_sent.append, lambda item: self.items_sent.append(item.seq))

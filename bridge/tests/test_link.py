@@ -96,3 +96,83 @@ def test_send_command_while_disconnected_is_a_no_op():
 def test_landed_state_is_requested():
     from skylink_bridge.link import RATES_US
     assert mavlink.MAVLINK_MSG_ID_EXTENDED_SYS_STATE in RATES_US
+
+
+# --- Lesson 7: route upload messages -----------------------------------------
+
+class MissionMav(RecordingMav):
+    def __init__(self):
+        super().__init__()
+        self.counts, self.items = [], []
+
+    def mission_count_send(self, *args):
+        self.counts.append(args)
+
+    def mission_item_int_send(self, *args):
+        self.items.append(args)
+
+
+def mission_link():
+    link = connected_link([frame(mavlink.MAVLink_heartbeat_message(2, 3, 81, 0, 3, 3), sysid=2)])
+    link._rates_sent = True
+    link._conn.mav = MissionMav()
+    link.poll(now=1.5)                      # learns sysid 2
+    return link
+
+
+WPS = [{"lat": -35.36, "lon": 149.16, "alt_m": 15.0}]
+
+
+def test_mission_count_and_items_go_to_the_drone():
+    link = mission_link()
+    link.mission.start("r1", 7, WPS, -35.36, 149.16, now=1.5)
+    assert link._conn.mav.counts == [(2, 1, 3, 0)]          # drone 2's autopilot, 3 items, mission type 0
+    link._conn.msgs += [frame(mavlink.MAVLink_mission_request_int_message(255, 190, 2, 0), sysid=2)]
+    link.poll(now=1.6)
+    [item] = link._conn.mav.items
+    assert item[:5] == (2, 1, 2, 6, 16)                     # target, seq 2, relative alt, NAV_WAYPOINT
+
+
+def test_old_mission_request_is_answered_too():
+    """ArduPilot may ask with MISSION_REQUEST (the older, float version)."""
+    link = mission_link()
+    link.mission.start("r1", 7, WPS, -35.36, 149.16, now=1.5)
+    link._conn.msgs += [frame(mavlink.MAVLink_mission_request_message(255, 190, 1, 0), sysid=2)]
+    link.poll(now=1.6)
+    assert [i[2] for i in link._conn.mav.items] == [1]
+
+
+def test_mission_ack_reaches_the_upload():
+    link = mission_link()
+    link.mission.start("r1", 7, WPS, -35.36, 149.16, now=1.5)
+    link._conn.msgs += [frame(mavlink.MAVLink_mission_ack_message(255, 190, 0, 0), sysid=2)]
+    link.poll(now=1.6)
+    assert [r["result"] for r in link.command_results] == ["accepted"]
+    assert link.mission.route == WPS
+
+
+def test_other_mission_types_are_ignored():
+    """Fences and rally points use the same messages with another mission_type."""
+    link = mission_link()
+    link.mission.start("r1", 7, WPS, -35.36, 149.16, now=1.5)
+    link._conn.msgs += [frame(mavlink.MAVLink_mission_ack_message(255, 190, 0, 1), sysid=2),
+                        frame(mavlink.MAVLink_mission_request_int_message(255, 190, 0, 1), sysid=2)]
+    link.poll(now=1.6)
+    assert link.command_results == [] and link._conn.mav.items == []
+
+
+def test_waypoint_reached_is_kept_for_events():
+    link = mission_link()
+    link._conn.msgs += [frame(mavlink.MAVLink_mission_item_reached_message(3), sysid=2)]
+    link.poll(now=1.6)
+    assert link.reached == [3]
+
+
+def test_mission_current_is_requested():
+    from skylink_bridge.link import RATES_US
+    assert RATES_US[mavlink.MAVLINK_MSG_ID_MISSION_CURRENT] == 1_000_000
+
+
+def test_mission_send_while_disconnected_is_a_no_op():
+    link = VehicleLink(5760)
+    link.send_mission_count(3)              # must not raise; the upload's timeout answers
