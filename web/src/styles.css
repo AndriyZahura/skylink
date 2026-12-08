@@ -65,3 +65,11 @@ body { font: 14px/1.4 system-ui, sans-serif; color: #1d2330; background: #f4f5f7
 .draft-points li { display: flex; align-items: center; gap: 8px; padding: 1px 0; }
 .draft-points input { width: 56px; }
 .draft-points button { padding: 0 6px; }
+
+/* Route files (Lesson 9): the file input hides inside a button-looking label. */
+.route-file { display: flex; flex-direction: column; gap: 4px; }
+.file-button { align-self: flex-start; padding: 4px 10px; border: 1px solid #b9c2d0; border-radius: 4px;
+  background: #f4f6f9; cursor: pointer; font-size: 13px; }
+.file-button:hover:not(.disabled) { background: #e3e8ef; }
+.file-button.disabled { color: #a3abb8; cursor: not-allowed; }
+.file-button input { display: none; }

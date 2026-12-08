@@ -7,3 +7,4 @@ export * from "./source.ts";
 export * from "./actions.ts";
 export * from "./check.ts";
 export * from "./draft.ts";
+export * from "./routefiles.ts";

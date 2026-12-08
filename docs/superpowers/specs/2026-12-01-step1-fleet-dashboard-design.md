@@ -29,7 +29,13 @@ demo anyone can open.
    - QGroundControl `.plan` (JSON): import and export;
    - Mission Planner `.waypoints` (text, `QGC WPL 110`): import and export;
    - KML: import only (it holds a line, not drone commands; we turn it into
-     waypoints at one altitude the operator can then edit).
+     waypoints the operator then gives heights).
+   - Heights on import (you, 2026-12-08): a point whose height is above sea level
+     or above terrain, or has no height (KML has no "above home" mode), comes in
+     with an empty height box. The usual "height must be 2-120 m" rule blocks
+     Upload until the operator types a height above home. No conversion: the page
+     doesn't know home's sea-level height, and a wrong home would move every point
+     without a warning. Conversion is in section 12.
 5. Per drone: start, pause, resume, stop (you). Plus arm/takeoff/land as needed.
 6. Alerts (you approved):
    - link lost: no data for 3 s;
@@ -311,13 +317,15 @@ the 16 h target, by your choice (section 5). Logged so far: 15 h (2026-12-07).
 - Offline maps (the field has no internet).
 - Real link metrics (RSSI) need a real radio; SITL has none.
 - No encryption or MAVLink signing; live mode is local network only.
+- Route files with sea-level heights: convert them with the drone's home height
+  (the bridge would have to send home's sea-level height). Today they come in empty.
 - Altitude from the Step 2 ESP32: GPS altitude is too noisy to see a 1 m lift;
   Step 2 likely needs a barometer (BMP280, ~$3).
 
 ## 13. Left to the builder
 
 - Exact message rates, colors, layout sizes.
-- How the bridge adds the takeoff item and home to a mission, and how
-  `.plan` frames (AMSL vs relative) convert.
+- How the bridge adds the takeoff item and home to a mission. (`.plan` frames:
+  decided in section 2, item 4: only "above home" heights are kept.)
 - How SITL is made to run low on battery for the demo.
 - Repo folder layout (`sim/`, `bridge/`, `web/`, `packages/core/`, `tools/`).

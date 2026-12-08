@@ -1,9 +1,10 @@
-// The route editor panel (Lesson 8): the draft's points with a height box and a delete
+// The route editor panel (Lesson 8; route files Lesson 9): the draft's points with a height box and a delete
 // button each, then Upload / Clear / Cancel. Drawing itself happens on the map (MapView).
 // The draft is the page's; only an upload the drone ACCEPTS changes the drone's route.
 import {
   canUploadRoute, draftProblem, MAX_ALT_M, MIN_ALT_M, removePoint, setAltitude, type Snapshot, type Waypoint,
 } from "@skylink/core";
+import { FarWarning, LoadRouteFile, SaveRoute } from "./RouteFiles.tsx";
 import { latestCommand, uploadRoute, useFleet } from "./store.ts";
 
 export function RouteEditor({ snap, linkOk }: { snap: Snapshot; linkOk: boolean }) {
@@ -12,11 +13,14 @@ export function RouteEditor({ snap, linkOk }: { snap: Snapshot; linkOk: boolean 
   const dispatch = useFleet((s) => s.dispatch);
   const last = useFleet((s) => latestCommand(s.commands, id));
   const uploading = last?.action === "upload_route" && last.status === "pending";
+  const route = useFleet((s) => s.routes[id]); // the drone's ACCEPTED route (not a draft)
+  const save = route && route.length > 0 ? <SaveRoute snap={snap} route={route} /> : null;
 
   if (!editor) {
     return (
       <div className="route-editor">
         <button onClick={() => dispatch({ kind: "edit-start", droneId: id })}>Edit route</button>
+        {save}
       </div>
     );
   }
@@ -28,6 +32,7 @@ export function RouteEditor({ snap, linkOk }: { snap: Snapshot; linkOk: boolean 
         <button disabled={editor.requestId !== null} onClick={() => dispatch({ kind: "edit-cancel" })}>
           Cancel that edit
         </button>
+        {save}
       </div>
     );
   }
@@ -44,6 +49,8 @@ export function RouteEditor({ snap, linkOk }: { snap: Snapshot; linkOk: boolean 
       <div className="command-hint">
         Click the map to add a point. Drag a point to move it. Click a point to delete it.
       </div>
+      <LoadRouteFile points={points} frozen={frozen} setDraft={setDraft} />
+      <FarWarning snap={snap} points={points} frozen={frozen} setDraft={setDraft} />
       <ol className="draft-points">
         {points.map((p, i) => (
           <li key={i}>
