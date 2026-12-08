@@ -33,7 +33,10 @@ class FakeLink:
     count_sent: list = field(default_factory=list)      # MISSION_COUNTs "sent"
     items_sent: list = field(default_factory=list)      # MISSION_ITEM_INT seqs "sent"
     reached: list = field(default_factory=list)
+    current_set: list = field(default_factory=list)     # DO_SET_MISSION_CURRENT seqs "sent"
 
     def __post_init__(self):
         self.commands = CommandTracker(lambda cmd, params: self.sent.append((cmd, params)))
-        self.mission = MissionUpload(self.count_sent.append, lambda item: self.items_sent.append(item.seq))
+        self.mission = MissionUpload(self.count_sent.append, lambda item: self.items_sent.append(item.seq),
+                                     self.current_set.append,
+                                     lambda: self.state is not None and self.state.landed_state == "IN_AIR")

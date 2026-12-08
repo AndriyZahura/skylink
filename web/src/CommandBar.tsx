@@ -1,8 +1,9 @@
 // Command buttons for the selected drone, and how its newest command ended.
 // Buttons that make no sense now are disabled (allowedActions), but that is only
 // help for the operator: the bridge and ArduPilot still check every command.
-import { allowedActions, canUploadRoute, demoPatrol, type Action, type Snapshot } from "@skylink/core";
-import { latestCommand, sendCommand, uploadRoute, useFleet, type CommandView, type Request } from "./store.ts";
+import { allowedActions, canUploadRoute, type Action, type Snapshot } from "@skylink/core";
+import { RouteEditor } from "./RouteEditor.tsx";
+import { latestCommand, sendCommand, useFleet, type CommandView, type Request } from "./store.ts";
 
 const BUTTONS: [Action, string][] = [
   ["arm", "Arm"],
@@ -44,10 +45,9 @@ export function CommandBar({ snap, linkOk }: { snap: Snapshot; linkOk: boolean }
   const uploading = last?.action === "upload_route" && last.status === "pending";
   const allowed = allowedActions(snap, linkOk, hasRoute && !uploading);
   const canUpload = canUploadRoute(snap, linkOk) && !uploading;
-  const { lat, lon } = snap.position;
   // Tell the operator WHY Start/Resume or Upload are off (user, 2026-12-07).
   const hints: string[] = [];
-  if (linkOk && !hasRoute) hints.push("No route on this drone yet. Upload one to use Start and Resume.");
+  if (linkOk && !hasRoute) hints.push("No route on this drone yet. Draw one with Edit route and upload it to use Start and Resume.");
   if (linkOk && !canUpload && snap.status.landed_state !== null && snap.status.landed_state !== "ON_GROUND") {
     hints.push("Routes change only on the ground or while holding.");
   }
@@ -60,13 +60,10 @@ export function CommandBar({ snap, linkOk }: { snap: Snapshot; linkOk: boolean }
             {label}
           </button>
         ))}
-        <button className="upload" disabled={!canUpload}
-          onClick={() => uploadRoute(snap.drone_id, demoPatrol(lat!, lon!))}>
-          Upload demo patrol
-        </button>
       </div>
       {hints.map((h) => <div key={h} className="command-hint">{h}</div>)}
       {last && <div className={`command-status ${last.status}`}>{commandLine(last)}</div>}
+      <RouteEditor snap={snap} linkOk={linkOk} />
     </div>
   );
 }

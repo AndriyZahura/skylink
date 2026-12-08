@@ -1,7 +1,9 @@
 import { SeqTracker } from "@skylink/core";
 import { describe, expect, it } from "vitest";
 import { snap } from "./fixtures.ts";
-import { initialFleet, latestCommand, linkStatus, reduce, type FleetState, type Input } from "./store.ts";
+import {
+  editableDraft, initialFleet, latestCommand, linkStatus, reduce, SILENT_MS, type FleetState, type Input,
+} from "./store.ts";
 
 function run(inputs: Input[]): FleetState {
   const seq = new SeqTracker();
@@ -158,4 +160,82 @@ describe("routes (Lesson 7)", () => {
     ]);
     expect(s.commands.u).toMatchObject({ action: "upload_route", status: "accepted" });
   });
+});
+
+describe("route editor (Lesson 8)", () => {
+  const wps = [{ lat: -35.36, lon: 149.17, alt_m: 15 }, { lat: -35.361, lon: 149.171, alt_m: 20 }];
+  const one = [{ lat: -35.37, lon: 149.18, alt_m: 15 }];
+  const route: Input = { kind: "message", at: 0, msg: { type: "route", drone_id: 2, waypoints: wps } };
+  const upload = (request_id: string, ok = true, drone_id = 2): Input =>
+    ({ kind: "sent", request_id, drone_id, action: "upload_route", ok, at: 0 });
+  const answer = (request_id: string, result: "accepted" | "refused"): Input => ({
+    kind: "message", at: 0,
+    msg: { type: "command_result", request_id, drone_id: 2, action: "upload_route", result, text: "" },
+  });
+
+  it("starts from the drone's known route, or empty", () => {
+    expect(run([route, { kind: "edit-start", droneId: 2 }]).editor).toEqual({ droneId: 2, points: wps, requestId: null });
+    expect(run([{ kind: "edit-start", droneId: 3 }]).editor).toEqual({ droneId: 3, points: [], requestId: null });
+  });
+
+  it("a draft replaces the points; Cancel closes the editor and the route stays", () => {
+    const s = run([route, { kind: "edit-start", droneId: 2 }, { kind: "draft", points: one }]);
+    expect(s.editor!.points).toEqual(one);
+    const c = reduce(s, { kind: "edit-cancel" }, new SeqTracker());
+    expect(c.editor).toBeNull();
+    expect(c.routes[2]).toEqual(wps); // the page's draft never was the drone's route
+  });
+
+  it("a draft with no editor open is ignored", () => {
+    expect(run([{ kind: "draft", points: one }]).editor).toBeNull();
+  });
+
+  it("uploading freezes the draft until the drone answers", () => {
+    const s = run([{ kind: "edit-start", droneId: 2 }, { kind: "draft", points: one }, upload("u"),
+      { kind: "draft", points: wps }]);
+    expect(s.editor).toEqual({ droneId: 2, points: one, requestId: "u" });
+  });
+
+  it("ACCEPTED closes the editor: the route message brings the drone's route", () => {
+    const s = run([{ kind: "edit-start", droneId: 2 }, { kind: "draft", points: one }, upload("u"), answer("u", "accepted")]);
+    expect(s.editor).toBeNull();
+  });
+
+  it("any other answer keeps the draft so the operator can fix it and try again", () => {
+    const s = run([{ kind: "edit-start", droneId: 2 }, { kind: "draft", points: one }, upload("u"), answer("u", "refused")]);
+    expect(s.editor).toEqual({ droneId: 2, points: one, requestId: null });
+  });
+
+  it("a send that could not go out does not freeze the draft", () => {
+    expect(run([{ kind: "edit-start", droneId: 2 }, upload("u", false)]).editor!.requestId).toBeNull();
+  });
+
+  it("an upload for another drone does not touch the draft", () => {
+    expect(run([{ kind: "edit-start", droneId: 2 }, upload("u", true, 3)]).editor!.requestId).toBeNull();
+  });
+
+  it("an old upload's answer does not close a newer editor", () => {
+    const s = run([{ kind: "edit-start", droneId: 2 }, upload("old"), { kind: "edit-cancel" },
+      { kind: "edit-start", droneId: 2 }, { kind: "draft", points: one }, answer("old", "accepted")]);
+    expect(s.editor).toEqual({ droneId: 2, points: one, requestId: null });
+  });
+
+  it("losing the bridge or 10 s of silence unfreezes the draft: no answer will come", () => {
+    const lost = run([{ kind: "edit-start", droneId: 2 }, upload("u"), { kind: "state", state: "reconnecting" }]);
+    expect(lost.editor!.requestId).toBeNull();
+    const silent = run([{ kind: "edit-start", droneId: 2 }, upload("u"), { kind: "tick", now: SILENT_MS + 1 }]);
+    expect(silent.editor!.requestId).toBeNull();
+  });
+});
+
+describe("editableDraft (review fix: the map edits only the selected drone's draft)", () => {
+  const editing = (selectedId: number | null, requestId: string | null = null): FleetState =>
+    ({ ...initialFleet, selectedId, editor: { droneId: 2, points: [], requestId } });
+
+  it("is the draft when its drone is selected and no upload waits", () =>
+    expect(editableDraft(editing(2))).toEqual({ droneId: 2, points: [], requestId: null }));
+  it("is null while another drone is selected: clicks must not change a draft you can't see", () =>
+    expect(editableDraft(editing(3))).toBeNull());
+  it("is null while the upload waits for the drone", () => expect(editableDraft(editing(2, "u"))).toBeNull());
+  it("is null with no editor open", () => expect(editableDraft(initialFleet)).toBeNull());
 });

@@ -149,6 +149,26 @@ def test_mission_ack_reaches_the_upload():
     link.poll(now=1.6)
     assert [r["result"] for r in link.command_results] == ["accepted"]
     assert link.mission.route == WPS
+    # Lesson 8: then DO_SET_MISSION_CURRENT (224). Not in the air -> param1 = item 1, the take off
+    assert link._conn.mav.commands[-1][:5] == (2, 1, 224, 0, 1)
+
+
+def test_set_current_in_the_air_is_point_1():
+    link = mission_link()
+    link.state.landed_state = "IN_AIR"
+    link.mission.start("r1", 7, WPS, -35.36, 149.16, now=1.5)
+    link._conn.msgs += [frame(mavlink.MAVLink_mission_ack_message(255, 190, 0, 0), sysid=2)]
+    link.poll(now=1.6)
+    assert link._conn.mav.commands[-1][:5] == (2, 1, 224, 0, 2)
+
+
+def test_set_current_ack_does_not_end_a_pending_command():
+    """Its COMMAND_ACK (224) is not the answer the pending command waits for."""
+    link = mission_link()
+    link.commands.start("hold", "c1", 7, now=1.5)
+    link._conn.msgs += [frame(mavlink.MAVLink_command_ack_message(224, 0), sysid=2)]
+    link.poll(now=1.6)
+    assert link.command_results == [] and link.commands.pending is not None
 
 
 def test_other_mission_types_are_ignored():

@@ -1,11 +1,13 @@
-import { hasFix } from "@skylink/core";
+import { addPoint, hasFix, movePoint, removePoint } from "@skylink/core";
 import type { Feature, FeatureCollection, Point } from "geojson";
-import { LngLatBounds, MapLibreMap, type ErrorEvent, type GeoJSONSource, type MapLayerMouseEvent } from "maplibre-gl";
+import {
+  LngLatBounds, MapLibreMap, type ErrorEvent, type GeoJSONSource, type MapLayerMouseEvent, type MapMouseEvent,
+} from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import { arrowImage } from "./arrow.ts";
 import { loadStyle } from "./mapstyle.ts";
-import { routeLinesGeoJSON, routePointsGeoJSON } from "./routelayers.ts";
-import { linkStatus, useFleet, type FleetState } from "./store.ts";
+import { draftLineGeoJSON, draftPointsGeoJSON, routeLinesGeoJSON, routePointsGeoJSON } from "./routelayers.ts";
+import { editableDraft, linkStatus, useFleet, type FleetState } from "./store.ts";
 
 function dronesGeoJSON(s: FleetState): FeatureCollection {
   const features: Feature[] = [];
@@ -60,11 +62,12 @@ export function MapView() {
         m.addSource("drones", { type: "geojson", data: dronesGeoJSON(useFleet.getState()) });
         m.addLayer({ id: "trails", type: "line", source: "trails",
           paint: { "line-color": "#2b6cb0", "line-width": 2, "line-opacity": 0.6 } });
-        // Routes under the drones: a dashed line, then numbered points; the current one big and yellow.
+        // Routes under the drones: a solid line (the drone holds it), then numbered points; the current
+        // one big and yellow. The draft (Lesson 8) is dashed orange: not the drone's route yet.
         m.addSource("route-lines", { type: "geojson", data: routeLinesGeoJSON(useFleet.getState()) });
         m.addSource("route-points", { type: "geojson", data: routePointsGeoJSON(useFleet.getState()) });
         m.addLayer({ id: "route-lines", type: "line", source: "route-lines",
-          paint: { "line-color": "#7b3fa0", "line-width": 2, "line-dasharray": [2, 2] } });
+          paint: { "line-color": "#7b3fa0", "line-width": 2 } });
         m.addLayer({ id: "route-points", type: "circle", source: "route-points",
           paint: { "circle-radius": ["case", ["get", "current"], 10, 7],
             "circle-color": ["case", ["get", "current"], "#ffd400", "#ffffff"],
@@ -74,6 +77,19 @@ export function MapView() {
             layout: { "text-field": ["to-string", ["get", "n"]], "text-size": 11, "text-allow-overlap": true,
               "text-font": ["Noto Sans Regular"] },
             paint: { "text-color": "#3b1d4f" } });
+        }
+        m.addSource("draft-line", { type: "geojson", data: draftLineGeoJSON(useFleet.getState()) });
+        m.addSource("draft-points", { type: "geojson", data: draftPointsGeoJSON(useFleet.getState()) });
+        m.addLayer({ id: "draft-line", type: "line", source: "draft-line",
+          paint: { "line-color": "#dd6b20", "line-width": 3, "line-dasharray": [2, 1.5] } });
+        m.addLayer({ id: "draft-points", type: "circle", source: "draft-points",
+          paint: { "circle-radius": 8, "circle-color": "#ffffff", "circle-stroke-color": "#dd6b20",
+            "circle-stroke-width": 3 } });
+        if (style.glyphs) {
+          m.addLayer({ id: "draft-numbers", type: "symbol", source: "draft-points",
+            layout: { "text-field": ["to-string", ["get", "n"]], "text-size": 11, "text-allow-overlap": true,
+              "text-font": ["Noto Sans Regular"] },
+            paint: { "text-color": "#7a3a0c" } });
         }
         m.addLayer({ id: "selected", type: "circle", source: "drones", filter: ["==", ["get", "selected"], true],
           paint: { "circle-radius": 18, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#ffd400",
@@ -91,6 +107,48 @@ export function MapView() {
         m.on("mouseenter", "drones", () => (m.getCanvas().style.cursor = "pointer"));
         m.on("mouseleave", "drones", () => (m.getCanvas().style.cursor = ""));
 
+        // --- Route editor (Lesson 8). Only the selected drone's open draft, not while it uploads. ---
+        const editable = () => editableDraft(useFleet.getState());
+        const setDraft = (points: ReturnType<typeof addPoint>) =>
+          useFleet.getState().dispatch({ kind: "draft", points });
+
+        // Click on a drone: only select it (checked first: a point hidden under it must survive).
+        // On a draft point: delete it. Anywhere else: a new point.
+        // MapLibre gives [lng, lat]; our Waypoint is lat first (user's rule), so we swap here.
+        m.on("click", (e: MapMouseEvent) => {
+          const ed = editable();
+          if (!ed) return;
+          if (m.queryRenderedFeatures(e.point, { layers: ["drones"] }).length > 0) return;
+          const [hit] = m.queryRenderedFeatures(e.point, { layers: ["draft-points"] });
+          if (hit) return setDraft(removePoint(ed.points, hit.properties.i as number));
+          setDraft(addPoint(ed.points, e.lngLat.lat, e.lngLat.lng));
+        });
+
+        // Drag a draft point: press on it, move, let go. preventDefault stops the map from panning.
+        // A drag of more than a few pixels fires no "click", so it never deletes the point.
+        // The drag ends on a mouseup ANYWHERE (window): MapLibre's own "mouseup" fires only over
+        // the map, so letting go over the panel left the point stuck to the cursor (review fix).
+        m.on("mousedown", "draft-points", (e: MapLayerMouseEvent) => {
+          const i = e.features?.[0]?.properties?.i as number | undefined;
+          if (!editable() || i === undefined) return;
+          e.preventDefault();
+          m.getCanvas().style.cursor = "grabbing";
+          const onMove = (ev: MapMouseEvent) => {
+            if (ev.originalEvent.buttons === 0) return end(); // button let go where we didn't see it
+            const ed = editable();
+            if (ed) setDraft(movePoint(ed.points, i, ev.lngLat.lat, ev.lngLat.lng));
+          };
+          const end = () => {
+            m.off("mousemove", onMove);
+            window.removeEventListener("mouseup", end);
+            m.getCanvas().style.cursor = "";
+          };
+          m.on("mousemove", onMove);
+          window.addEventListener("mouseup", end);
+        });
+        m.on("mouseenter", "draft-points", () => { if (editable()) m.getCanvas().style.cursor = "move"; });
+        m.on("mouseleave", "draft-points", () => (m.getCanvas().style.cursor = ""));
+
         let zoomed = false;
         const update = (s: FleetState) => {
           const drones = dronesGeoJSON(s);
@@ -98,6 +156,8 @@ export function MapView() {
           (m.getSource("trails") as GeoJSONSource).setData(trailsGeoJSON(s));
           (m.getSource("route-lines") as GeoJSONSource).setData(routeLinesGeoJSON(s));
           (m.getSource("route-points") as GeoJSONSource).setData(routePointsGeoJSON(s));
+          (m.getSource("draft-line") as GeoJSONSource).setData(draftLineGeoJSON(s));
+          (m.getSource("draft-points") as GeoJSONSource).setData(draftPointsGeoJSON(s));
           // First time any drone has a fix: zoom to the fleet (never to 0,0).
           if (!zoomed && drones.features.length > 0) {
             const bounds = new LngLatBounds();

@@ -55,3 +55,13 @@ body { font: 14px/1.4 system-ui, sans-serif; color: #1d2330; background: #f4f5f7
 .command-status.accepted { color: #1f7a3a; }
 .command-status.refused, .command-status.no_answer, .command-status.bad_request,
 .command-status.unknown_drone, .command-status.error { color: #b3261e; }
+
+/* Lesson 8: route editor under the command bar */
+.route-editor { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.route-editor > button, .draft-points button { padding: 4px 10px; border: 1px solid #b9c2d0; border-radius: 4px;
+  background: #f4f6f9; cursor: pointer; align-self: flex-start; }
+.route-editor.editing { border-left: 3px dashed #dd6b20; padding-left: 8px; }
+.draft-points { margin: 0; padding-left: 22px; max-height: 160px; overflow-y: auto; font-size: 12px; }
+.draft-points li { display: flex; align-items: center; gap: 8px; padding: 1px 0; }
+.draft-points input { width: 56px; }
+.draft-points button { padding: 0 6px; }

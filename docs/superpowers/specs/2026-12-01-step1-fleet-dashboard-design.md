@@ -73,6 +73,11 @@ demo anyone can open.
 
 - Budget: about 16 hours of your active time for Step 1. It's a target, not a
   cap: we don't cut what shows in the demo (you).
+- Pace over budget (you, 2026-12-07): "We keep the pace as is. It's ok to take more
+  time, as long as I understand and learn." No cuts to meet the 40 h project
+  budget. Each lesson stays at 1.5–2 h at most (a slice that grows is flagged
+  before building). Retros are never cut: they are the main check before an
+  interview.
 - Mac, Apple Silicon, Docker. Everything runs locally.
 - GitHub Pages is static: no server, so the public page only uses browser code
   and files.
@@ -275,8 +280,9 @@ pymavlink is the reference MAVLink library.
      re-teach and re-test of only the weak topics. About 1.5 h.
 7. Upload handshake + start / resume + the route drawn on the map (one fixed demo
    patrol, no editor yet).
-8. Route editor (click to add, drag, delete, altitude per waypoint, upload). If time
-   runs short, drag and per-waypoint altitude are cut first.
+8. Route editor (click to add, drag, delete, altitude per waypoint, upload). If the
+   slice won't fit in 1.5–2 h, drag and per-waypoint altitude move out first (to a
+   later lesson, not dropped for budget; see section 5).
    - Split (you, 2026-12-04: "Yes, let's go A"): the full Lesson 7 was about 3–4 h of
      reading, over the 1–2 h lesson size. Costs one more lesson + exam (about 1.5 h).
 9. Route files: `.plan`, `.waypoints`, KML.
@@ -288,14 +294,15 @@ pymavlink is the reference MAVLink library.
 13. README v1 with architecture diagram.
     - **Retro 2 (gate, you):** 42 questions on Lessons 7–13, run by the learning
       session. The README is not released until it is passed. Same re-teach rule.
-      About 1.5 h.
+      Same size and format as Retro 1 (about 6 questions per lesson), about 3 h
+      (you, 2026-12-07).
 
 Each lesson ends with a 10-question exam in the learning session (weighted to weak
 zones, including repo-map and code-reading questions), about 30–40 min.
 
 Estimate: about 28–30 h of your time (lessons 19–21 h + 12 lesson exams ≈ 6 h +
-two retros 3 h; the Lesson 7/8 split added about 1.5 h). Above the 16 h target; see
-section 5.
+two retros about 6 h; the Lesson 7/8 split added about 1.5 h): about 31–33 h. Above
+the 16 h target, by your choice (section 5). Logged so far: 15 h (2026-12-07).
 
 ## 12. Known gaps (for "what I'd add next")
 

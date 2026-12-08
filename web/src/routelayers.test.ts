@@ -1,7 +1,7 @@
 import type { Feature, LineString, Point } from "geojson";
 import { describe, expect, it } from "vitest";
 import { snap } from "./fixtures.ts";
-import { routeLinesGeoJSON, routePointsGeoJSON } from "./routelayers.ts";
+import { draftLineGeoJSON, draftPointsGeoJSON, routeLinesGeoJSON, routePointsGeoJSON } from "./routelayers.ts";
 import { initialFleet, type FleetState } from "./store.ts";
 
 const wps = [
@@ -42,5 +42,27 @@ describe("route layers", () => {
   it("a route for a drone we have no snapshot of still shows, with nothing current", () => {
     const s = { ...state(null), routes: { 9: wps } };
     expect(routePointsGeoJSON(s).features).toHaveLength(3);
+  });
+});
+
+describe("draft layers (Lesson 8)", () => {
+  const editing = (points: typeof wps): FleetState => ({ ...initialFleet, editor: { droneId: 2, points, requestId: null } });
+
+  it("nothing while not editing", () => {
+    expect(draftLineGeoJSON(initialFleet).features).toEqual([]);
+    expect(draftPointsGeoJSON(initialFleet).features).toEqual([]);
+  });
+
+  it("a line needs two points; one point is only a point", () => {
+    expect(draftLineGeoJSON(editing(wps.slice(0, 1))).features).toEqual([]);
+    expect(draftPointsGeoJSON(editing(wps.slice(0, 1))).features).toHaveLength(1);
+  });
+
+  it("line and points in [lon, lat]; each point knows its index for drag and delete", () => {
+    const [line] = draftLineGeoJSON(editing(wps)).features as Feature<LineString>[];
+    expect(line.geometry.coordinates).toEqual(wps.map((w) => [w.lon, w.lat]));
+    const pts = draftPointsGeoJSON(editing(wps)).features as Feature<Point>[];
+    expect(pts[1].geometry.coordinates).toEqual([149.171, -35.361]);
+    expect(pts.map((f) => [f.properties!.i, f.properties!.n])).toEqual([[0, 1], [1, 2], [2, 3]]);
   });
 });

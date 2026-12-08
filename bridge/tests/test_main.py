@@ -286,3 +286,13 @@ def test_upload_on_the_ground_in_auto_but_disarmed_is_allowed():
     link, hub = drone(mode="AUTO", armed=False), FakeHub()
     handle_message([link], hub, upload(), client_id=4, now=1.0)
     assert link.count_sent == [4]
+
+
+def test_upload_to_a_drone_with_link_down_is_refused_and_keeps_the_route():
+    """Refuse at once: waiting 6 s for no_answer would also wipe the route we know."""
+    link, hub = with_route(drone()), FakeHub()
+    link.receiving = False
+    handle_message([link], hub, upload(), client_id=4, now=1.0)
+    assert link.command_results[-1]["text"] == "link is down"
+    assert link.count_sent == []
+    assert link.mission.route == WPS

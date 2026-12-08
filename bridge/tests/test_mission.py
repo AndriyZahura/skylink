@@ -1,5 +1,5 @@
 from skylink_bridge.mission import (
-    FIRST_WP_SEQ, STEP_TIMEOUT_S, UPLOAD_TIMEOUT_S, MissionUpload, mission_items, route_index,
+    FIRST_WP_SEQ, STEP_TIMEOUT_S, TAKEOFF_SEQ, UPLOAD_TIMEOUT_S, MissionUpload, mission_items, route_index,
 )
 
 HOME = (-35.36, 149.16)
@@ -7,9 +7,10 @@ WPS = [{"lat": -35.3601, "lon": 149.1601, "alt_m": 15.0},
        {"lat": -35.3602, "lon": 149.1602, "alt_m": 20.0}]
 
 
-def upload():
-    sent = []   # ("count", n) or ("item", seq)
-    u = MissionUpload(lambda n: sent.append(("count", n)), lambda item: sent.append(("item", item.seq)))
+def upload(flying=False):
+    sent = []   # ("count", n), ("item", seq) or ("current", seq)
+    u = MissionUpload(lambda n: sent.append(("count", n)), lambda item: sent.append(("item", item.seq)),
+                      lambda seq: sent.append(("current", seq)), lambda: flying)
     return u, sent
 
 
@@ -121,7 +122,7 @@ def test_three_resends_give_no_answer_and_unknown_route():
         results += u.check_timeouts(t)
     r = only(results)
     assert (r["request_id"], r["result"]) == ("r2", "no_answer")
-    assert r["text"] == "drone stopped asking after item 2 of 4"
+    assert r["text"] == "drone stopped asking after point 1 of 2"
     assert u.route is None                           # we no longer know what the drone holds
     assert u.route_version == 2
 
@@ -136,7 +137,7 @@ def test_whole_upload_capped():
         results += u.check_timeouts(t)
     r = only(results)
     assert r["result"] == "no_answer"
-    assert r["text"].startswith(f"upload took over {UPLOAD_TIMEOUT_S:.0f} s")
+    assert r["text"] == f"upload took over {UPLOAD_TIMEOUT_S:.0f} s (drone asked for 0 of 2 points)"
 
 
 def test_refused_ack_names_the_reason():
@@ -174,3 +175,55 @@ def test_request_out_of_range_is_ignored():
     assert u.on_request(4, now=0.1) == []
     assert u.on_request(-1, now=0.1) == []
     assert sent == [("count", 4)]
+
+
+# --- Lesson 8: fixes from the Lesson 7 review ------------------------------------
+
+def test_accepted_upload_while_flying_sets_current_to_point_1():
+    """Spec 8.4: after Hold -> upload, Resume flies the NEW route from its first point.
+    Without this ArduPilot keeps its old index (found live in Lesson 7)."""
+    u, sent = upload(flying=True)
+    u.start("r1", 1, WPS, *HOME, now=0.0)
+    FakeDrone(u, sent).run(0.1, 4)
+    assert sent[-1] == ("current", FIRST_WP_SEQ)
+
+
+def test_accepted_upload_on_the_ground_sets_current_to_the_takeoff_item():
+    """On the ground ArduPilot enters AUTO only if the current item is a take off
+    ("Auto: Missing Takeoff Cmd", found live in Lesson 8). Start then climbs, then point 1."""
+    u, sent = upload(flying=False)
+    u.start("r1", 1, WPS, *HOME, now=0.0)
+    FakeDrone(u, sent).run(0.1, 4)
+    assert sent[-1] == ("current", TAKEOFF_SEQ)
+
+
+def test_refused_upload_does_not_set_current():
+    u, sent = upload()
+    u.start("r1", 1, WPS, *HOME, now=0.0)
+    u.on_ack(14, now=0.1)
+    assert not [x for x in sent if x[0] == "current"]
+
+
+def test_invalid_sequence_ack_is_ignored():
+    """ArduPilot answers INVALID_SEQUENCE to an item it did not ask for (our resend
+    crossed its next request). The upload is still fine: keep going."""
+    u, sent = upload()
+    u.start("r1", 1, WPS, *HOME, now=0.0)
+    u.on_request(0, now=0.1)
+    assert u.on_ack(13, now=0.2) == []
+    assert u.pending is not None
+    for seq in (1, 2, 3):
+        u.on_request(seq, now=0.3)
+    assert only(u.on_ack(0, now=0.4))["result"] == "accepted"
+
+
+def test_no_answer_text_names_the_setup_items():
+    for last, where in ((0, "the home slot"), (1, "the takeoff item"), (3, "point 2 of 2")):
+        u, sent = upload()
+        u.start("r1", 1, WPS, *HOME, now=0.0)
+        u.on_request(last, now=0.0)
+        results, t = [], 0.0
+        for _ in range(4):
+            t += STEP_TIMEOUT_S + 0.01
+            results += u.check_timeouts(t)
+        assert only(results)["text"] == f"drone stopped asking after {where}"

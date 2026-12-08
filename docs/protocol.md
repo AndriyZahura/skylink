@@ -158,6 +158,8 @@ The answer is a `command_result` with `action: "upload_route"`. If accepted, a
 
 The bridge refuses an upload unless the drone is ON_GROUND or holding (GUIDED and IN_AIR; routes
 never change under a drone flying one, spec 8.4), or when it has no GPS position.
+A drone whose link is down is refused at once ("link is down"): the upload could
+only time out, and a failed upload would forget the route we know.
 A second upload while one runs is refused ("upload already in progress").
 Start/Resume and an upload never overlap on one drone (the drone rewrites its
 mission item by item, so AUTO mid-upload would fly half old, half new):
@@ -175,8 +177,20 @@ MAVLink handshake:
    names the exact item it is missing, so a lost item costs one repeat.
 3. Bridge → MISSION_ITEM_INT (item i). Repeat 2–3 until the drone has them all.
 4. Drone → MISSION_ACK: accepted, or the reason (e.g. `MISSION_DENIED` → `refused`).
+   `MISSION_INVALID_SEQUENCE` is ignored: it means our repeat crossed the drone's
+   next request, and the drone simply asks again.
 5. Quiet for 1.5 s → the bridge repeats its last message; 3 repeats in a row, or
-   8 s in all → `no_answer`. A failed upload makes the route unknown (`null`).
+   8 s in all → `no_answer`, with the text in route points ("drone stopped asking
+   after point 2 of 4", "…after the take off item"). A failed upload makes the
+   route unknown (`null`).
+6. After an accepted upload the bridge sets the drone's current item
+   (DO_SET_MISSION_CURRENT), so the new route is flown from its start (spec 8.4).
+   In the air (holding): point 1, so Resume goes there. On the ground: the take off
+   item, because ArduPilot enters AUTO on the ground only at a take off ("Auto:
+   Missing Takeoff Cmd"); Start climbs, then flies to point 1.
+
+The route editor (Lesson 8) is page-only until an upload is accepted: drawing,
+moving, deleting, Clear and Cancel send nothing to the bridge.
 
 ## Bridge → the asking screen only
 

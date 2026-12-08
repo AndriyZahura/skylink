@@ -20,8 +20,15 @@ or UPLOAD_TIMEOUT_S in all, the upload ends with "no_answer".
 Only an ACCEPTED upload becomes the known `route`. A failed one makes it None
 (unknown): after a broken upload we can't say what the drone holds.
 
-Like commands.py, this module never touches a socket: it is given `send_count`
-and `send_item` (by VehicleLink, or by a test).
+After an accepted one we set the drone's current item, or ArduPilot keeps its old
+index and Resume flies on from the middle of the new route (spec 8.4: the new route
+from its first point). In the air (holding): point 1. On the ground: the take off
+item, because ArduPilot enters AUTO on the ground only at a take off ("Auto: Missing
+Takeoff Cmd", found live in Lesson 8); Start climbs, then flies to point 1.
+
+Like commands.py, this module never touches a socket or the drone's state: it is
+given `send_count`, `send_item`, `set_current` and `is_flying` (by VehicleLink, or by
+a test).
 """
 from __future__ import annotations
 
@@ -36,12 +43,14 @@ from skylink_bridge.commands import NAV_TAKEOFF, TAKEOFF_ALT_M
 NAV_WAYPOINT = 16           # MAV_CMD_NAV_WAYPOINT
 FRAME_GLOBAL = 0            # MAV_FRAME_GLOBAL: altitude above sea level (home slot only)
 FRAME_RELATIVE_ALT = 6      # MAV_FRAME_GLOBAL_RELATIVE_ALT_INT: altitude above home
-FIRST_WP_SEQ = 2            # item 0 = home slot, item 1 = take off, then the route
+TAKEOFF_SEQ = 1             # item 0 = home slot, item 1 = take off, then the route
+FIRST_WP_SEQ = 2
 
 STEP_TIMEOUT_S = 1.5        # quiet this long -> repeat our last message
 MAX_RESENDS = 3             # repeats in a row before we give up
 UPLOAD_TIMEOUT_S = 8.0      # whole upload; under the page's 10 s "bridge silent"
 ACCEPTED = 0                # MAV_MISSION_ACCEPTED
+INVALID_SEQUENCE = 13       # MAV_MISSION_INVALID_SEQUENCE: "I didn't ask for that item"
 
 ACTION = "upload_route"
 
@@ -68,7 +77,7 @@ def mission_items(waypoints: list[dict], home_lat: float, home_lon: float) -> li
     """What the drone gets: the home slot (ArduPilot overwrites it with its real
     home), a take off to TAKEOFF_ALT_M, then one waypoint per route point."""
     items = [MissionItem(0, FRAME_GLOBAL, NAV_WAYPOINT, _e7(home_lat), _e7(home_lon), 0),
-             MissionItem(1, FRAME_RELATIVE_ALT, NAV_TAKEOFF, 0, 0, TAKEOFF_ALT_M)]
+             MissionItem(TAKEOFF_SEQ, FRAME_RELATIVE_ALT, NAV_TAKEOFF, 0, 0, TAKEOFF_ALT_M)]
     for i, wp in enumerate(waypoints):
         items.append(MissionItem(FIRST_WP_SEQ + i, FRAME_RELATIVE_ALT, NAV_WAYPOINT,
                                  _e7(wp["lat"]), _e7(wp["lon"]), wp["alt_m"]))
@@ -81,6 +90,15 @@ def route_index(seq: int | None, route: list | None) -> int | None:
         return None
     i = seq - FIRST_WP_SEQ
     return i if 0 <= i < len(route) else None
+
+
+def item_name(seq: int, points: int) -> str:
+    """How the operator counts: route points from 1, plus the two setup items."""
+    if seq == 0:
+        return "the home slot"
+    if seq < FIRST_WP_SEQ:
+        return "the takeoff item"
+    return f"point {seq - FIRST_WP_SEQ + 1} of {points}"
 
 
 def _result_name(result: int) -> str:
@@ -107,9 +125,12 @@ class Upload:
 
 class MissionUpload:
     def __init__(self, send_count: Callable[[int], None],
-                 send_item: Callable[[MissionItem], None]) -> None:
+                 send_item: Callable[[MissionItem], None],
+                 set_current: Callable[[int], None], is_flying: Callable[[], bool]) -> None:
         self._send_count = send_count
         self._send_item = send_item
+        self._set_current = set_current
+        self._is_flying = is_flying    # asked at the ACK: the drone may have moved since the start
         self.pending: Upload | None = None
         self.route: list[dict] | None = None   # the last route the drone ACCEPTED
         self.route_version = 0                 # bumps when `route` changes: time to tell the screens
@@ -138,8 +159,11 @@ class MissionUpload:
         u = self.pending
         if u is None:
             return []
+        if result == INVALID_SEQUENCE:
+            return []   # our resend crossed its next request: harmless, it asks again
         if result == ACCEPTED:
             self._set_route(u.waypoints)
+            self._set_current(FIRST_WP_SEQ if self._is_flying() else TAKEOFF_SEQ)
             return self._finish(u.result("accepted"))
         return self._fail(u.result("refused", _result_name(result)))
 
@@ -147,15 +171,16 @@ class MissionUpload:
         u = self.pending
         if u is None:
             return []
-        n = len(u.items)
+        n, points = len(u.items), len(u.waypoints)
         if now - u.started >= UPLOAD_TIMEOUT_S:
+            asked = len([s for s in u.asked if s >= FIRST_WP_SEQ])
             return self._fail(u.result("no_answer",
-                f"upload took over {UPLOAD_TIMEOUT_S:.0f} s ({len(u.asked)} of {n} items asked for)"))
+                f"upload took over {UPLOAD_TIMEOUT_S:.0f} s (drone asked for {asked} of {points} points)"))
         if now - u.last_heard < STEP_TIMEOUT_S * (u.resends + 1):
             return []
         if u.resends >= MAX_RESENDS:
             where = ("drone never asked for an item" if u.last_sent is None
-                     else f"drone stopped asking after item {u.last_sent} of {n}")
+                     else f"drone stopped asking after {item_name(u.last_sent, points)}")
             return self._fail(u.result("no_answer", where))
         u.resends += 1
         if u.last_sent is None:

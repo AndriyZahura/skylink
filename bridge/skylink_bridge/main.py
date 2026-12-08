@@ -82,8 +82,11 @@ def _check(link, action: str) -> str | None:
 def _upload_check(link) -> str | None:
     """Routes change only on the ground or while holding (user, spec 8.4): never under a drone
     that is flying one. Holding = GUIDED in the air (Hold, user 2026-12-07); not TAKEOFF,
-    which is GUIDED too for a moment during Start. And item 0 needs a real position."""
+    which is GUIDED too for a moment during Start. And item 0 needs a real position.
+    A drone we don't hear from is refused at once (Lesson 8)."""
     s = link.state
+    if not link.receiving:   # it would only time out, and a failed upload forgets the route we know
+        return "link is down"
     pending = link.commands.pending
     if pending is not None and pending.action in NEEDS_ROUTE:
         return f"{pending.action} is running: wait for it"

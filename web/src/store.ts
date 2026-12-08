@@ -29,6 +29,11 @@ export type CommandView = {
   sentAt: number; // page clock (performance.now)
 };
 
+/** The route the operator is drawing for one drone (Lesson 8). Page state only: it becomes
+ *  the drone's route when the drone ACCEPTS it and the bridge sends a `route` message.
+ *  requestId: our upload of it is waiting for the drone's answer; the draft is frozen. */
+export type Editor = { droneId: number; points: Waypoint[]; requestId: string | null };
+
 export type FleetState = {
   connection: ConnectionState;
   retryInMs: number | null;
@@ -39,6 +44,7 @@ export type FleetState = {
   // drone_id -> the last route it ACCEPTED, as the bridge tells us. null = unknown (failed upload);
   // missing = the bridge never told us one (none uploaded since it started).
   routes: Record<number, Waypoint[] | null>;
+  editor: Editor | null; // null = not editing
 };
 
 export type Input =
@@ -46,40 +52,66 @@ export type Input =
   | { kind: "tick"; now: number }
   | { kind: "state"; state: ConnectionState; retryInMs?: number }
   | { kind: "select"; droneId: number | null }
-  | { kind: "sent"; request_id: string; drone_id: number; action: Request; ok: boolean; at: number };
+  | { kind: "sent"; request_id: string; drone_id: number; action: Request; ok: boolean; at: number }
+  | { kind: "edit-start"; droneId: number }
+  | { kind: "edit-cancel" } // closes the draft; sends nothing to the drone
+  | { kind: "draft"; points: Waypoint[] };
 
 export const initialFleet: FleetState = {
-  connection: "connecting", retryInMs: null, drones: {}, selectedId: null, now: 0, commands: {}, routes: {},
+  connection: "connecting", retryInMs: null, drones: {}, selectedId: null, now: 0, commands: {}, routes: {}, editor: null,
 };
 
 export function reduce(s: FleetState, input: Input, seq: SeqTracker): FleetState {
   switch (input.kind) {
-    case "state":
+    case "state": {
+      // The bridge answers on the connection that asked. That one is gone, so no answer will come.
+      const commands = input.state === "open" ? s.commands : endPending(s.commands, "connection lost");
       return {
         ...s,
         connection: input.state,
         retryInMs: input.retryInMs ?? null,
-        // The bridge answers on the connection that asked. That one is gone, so no answer will come.
-        commands: input.state === "open" ? s.commands : endPending(s.commands, "connection lost"),
+        commands,
+        editor: unfreeze(s.editor, commands),
         // A new connection may be a restarted bridge that knows no routes. Forget ours: right
         // after "open" the bridge sends every route it does know.
         routes: input.state === "open" ? {} : s.routes,
       };
+    }
     case "sent": {
       const { request_id, drone_id, action, ok, at } = input;
       const cmd: CommandView = ok
         ? { request_id, drone_id, action, status: "pending", text: "", sentAt: at }
         : { request_id, drone_id, action, status: "no_answer", text: "not connected", sentAt: at };
       const all = Object.entries({ ...s.commands, [request_id]: cmd });
-      return { ...s, commands: Object.fromEntries(all.slice(-MAX_COMMANDS)) };
+      // Our draft went out: freeze it until the drone answers.
+      const ours = ok && action === "upload_route" && s.editor?.droneId === drone_id;
+      return {
+        ...s,
+        commands: Object.fromEntries(all.slice(-MAX_COMMANDS)),
+        editor: ours ? { ...s.editor!, requestId: request_id } : s.editor,
+      };
     }
     case "select":
       return { ...s, selectedId: input.droneId };
-    case "tick":
-      return { ...s, now: input.now, commands: endSilent(s.commands, input.now) };
+    case "edit-start":
+      return { ...s, editor: { droneId: input.droneId, points: s.routes[input.droneId] ?? [], requestId: null } };
+    case "edit-cancel":
+      return { ...s, editor: null };
+    case "draft":
+      if (!s.editor || s.editor.requestId !== null) return s; // not editing, or frozen by an upload
+      return { ...s, editor: { ...s.editor, points: input.points } };
+    case "tick": {
+      const commands = endSilent(s.commands, input.now);
+      return { ...s, now: input.now, commands, editor: unfreeze(s.editor, commands) };
+    }
     case "message": {
       const m = input.msg;
       if (m.type === "command_result") {
+        if (s.editor && m.request_id === s.editor.requestId) {
+          // ACCEPTED: the drone holds it now, and the `route` message that follows draws it.
+          // Anything else: keep the draft, so the operator can fix it and try again.
+          s = { ...s, editor: m.result === "accepted" ? null : { ...s.editor, requestId: null } };
+        }
         const cmd = s.commands[m.request_id];
         if (!cmd) return s; // not ours (or long forgotten)
         return { ...s, commands: { ...s.commands, [m.request_id]: { ...cmd, status: m.result, text: m.text } } };
@@ -102,6 +134,12 @@ export function reduce(s: FleetState, input: Input, seq: SeqTracker): FleetState
   }
 }
 
+/** The upload we wait for has ended without an answer (connection lost, bridge silent): unfreeze. */
+function unfreeze(editor: Editor | null, commands: Record<string, CommandView>): Editor | null {
+  if (!editor || editor.requestId === null || commands[editor.requestId]?.status === "pending") return editor;
+  return { ...editor, requestId: null };
+}
+
 function endPending(commands: Record<string, CommandView>, text: string): Record<string, CommandView> {
   const out: Record<string, CommandView> = {};
   for (const [id, c] of Object.entries(commands)) {
@@ -119,6 +157,13 @@ function endSilent(commands: Record<string, CommandView>, now: number): Record<s
     out[id] = c.status === "pending" && now - c.sentAt > SILENT_MS ? { ...c, status: "no_answer", text: "bridge silent" } : c;
   }
   return out;
+}
+
+/** The draft the map may change now: open, its drone selected (so the operator sees the panel
+ *  they are editing), and no upload of it waiting for the drone. Otherwise null. */
+export function editableDraft(s: FleetState): Editor | null {
+  const e = s.editor;
+  return e && e.requestId === null && s.selectedId === e.droneId ? e : null;
 }
 
 /** The newest command for this drone, if any. */

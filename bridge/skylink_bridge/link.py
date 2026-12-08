@@ -61,7 +61,8 @@ class VehicleLink:
         self.statustexts: list[tuple[int, str]] = []   # (severity, text); the reader clears it
         self.commands = CommandTracker(self.send_command)
         self.command_results: list[dict] = []          # finished commands + uploads; the tick drains it
-        self.mission = MissionUpload(self.send_mission_count, self.send_mission_item)
+        self.mission = MissionUpload(self.send_mission_count, self.send_mission_item, self.set_mission_current,
+                                     lambda: self.state is not None and self.state.landed_state == "IN_AIR")
         self.reached: list[int] = []                   # MISSION_ITEM_REACHED seqs; the event detector drains it
 
     # --- public -----------------------------------------------------------
@@ -116,6 +117,12 @@ class VehicleLink:
                 MISSION_TYPE)
         except OSError:
             pass
+
+    def set_mission_current(self, seq: int) -> None:
+        """Which mission item the drone flies next (DO_SET_MISSION_CURRENT). Its COMMAND_ACK
+        matches no pending command, so the command tracker ignores it. Fire and forget: the
+        snapshot's mission.current (MISSION_CURRENT) shows whether it took."""
+        self.send_command(mavlink.MAV_CMD_DO_SET_MISSION_CURRENT, [seq, 0, 0, 0, 0, 0, 0])
 
     def close(self) -> None:
         if self._conn is not None:
