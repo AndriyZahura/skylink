@@ -104,3 +104,8 @@ body { font: 14px/1.4 system-ui, sans-serif; color: #1d2330; background: #f4f5f7
   border-top: 1px dashed #d5d9e0; }
 .bad-link-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .bad-link-label { font-size: 13px; min-width: 280px; }
+
+/* Lesson 12: replay (public page) */
+.badge.replay { background: #2b6cb0; }
+.player { display: flex; flex-direction: column; gap: 4px; }
+.player-time { align-self: center; font-variant-numeric: tabular-nums; color: #2d3748; margin-left: 8px; }

@@ -3,6 +3,8 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [react()],
+  // GitHub Pages serves the public page from /skylink/ (Lesson 12); locally it is /.
+  base: process.env.VITE_BASE ?? "/",
   // MapLibre 6 loads its worker from a file next to its own module.
   // Vite's dependency pre-bundling moves the module and breaks that path.
   optimizeDeps: { exclude: ["maplibre-gl"] },

@@ -16,6 +16,9 @@ export interface TelemetrySource {
   start(h: SourceHandlers): () => void;
   /** Sends a command or a route upload. False if it could not go out (not connected, or a replay). */
   send(msg: ScreenMessage): boolean;
+  /** Optional (Lesson 12): called by the page right before each tick. A replay delivers what
+   *  is due here, so a throttled background tab never sees every drone as minutes old. */
+  poll?(): void;
 }
 
 const DEFAULT_BACKOFF_MS = [1000, 2000, 5000]; // same steps as the bridge uses for copters

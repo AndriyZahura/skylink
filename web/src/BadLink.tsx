@@ -4,6 +4,7 @@
 // Either way the same alert rules fire.
 import type { Snapshot } from "@skylink/core";
 import { commandLine } from "./CommandBar.tsx";
+import { REPLAY } from "./mode.ts";
 import { latestCommand, sendChaos, setScreenChaos, useFleet } from "./store.ts";
 
 const DROP = 30; // % for the "Drop" buttons: well over the 10 % "degraded" line
@@ -20,15 +21,16 @@ export function BadLink({ snap }: { snap: Snapshot }) {
   const screenText = !screen ? "off" : cutLeft > 0 ? `cut, ${cutLeft.toFixed(0)} s left` : screen.dropPercent > 0 ? `dropping ${screen.dropPercent} %` : "off";
   return (
     <div className="bad-link">
-      <div className="bad-link-row">
+      {/* Replay: no bridge and no drone, so only the page's own layer can go bad. */}
+      {!REPLAY && <div className="bad-link-row">
         <span className="bad-link-label">Bad link, drone → bridge: <b>{bridgeText}</b></span>
         <div className="command-buttons">
           <button onClick={() => sendChaos(id, DROP, 0)}>Drop {DROP} %</button>
           <button onClick={() => sendChaos(id, 0, CUT_S)}>Cut {CUT_S} s</button>
           <button onClick={() => sendChaos(id, 0, 0)}>Off</button>
         </div>
-      </div>
-      {answer && <div className={`command-status ${answer.status}`}>{commandLine(answer)}</div>}
+      </div>}
+      {!REPLAY && answer && <div className={`command-status ${answer.status}`}>{commandLine(answer)}</div>}
       <div className="bad-link-row">
         <span className="bad-link-label">Bad link, bridge → this page: <b>{screenText}</b></span>
         <div className="command-buttons">

@@ -1,3 +1,4 @@
+import { REPLAY } from "./mode.ts";
 import { useFleet } from "./store.ts";
 
 export function TopBar() {
@@ -11,14 +12,15 @@ export function TopBar() {
   const critical = open.some((a) => a.severity === "critical");
 
   const status =
-    connection === "open" ? "connected"
+    REPLAY ? (connection === "open" ? "recorded flights, no bridge" : "loading recordings…")
+    : connection === "open" ? "connected"
     : connection === "connecting" ? "connecting…"
     : `bridge offline, retrying in ${(retryInMs ?? 0) / 1000} s…`;
 
   return (
     <header className="topbar">
       <strong>skylink</strong>
-      <span className="badge">LIVE</span>
+      <span className={REPLAY ? "badge replay" : "badge"}>{REPLAY ? "REPLAY" : "LIVE"}</span>
       <span>{count} drones</span>
       <span className={open.length === 0 ? "alert-count" : critical ? "alert-count critical" : "alert-count warning"}>
         {open.length} alerts

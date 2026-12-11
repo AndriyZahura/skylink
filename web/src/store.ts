@@ -290,7 +290,12 @@ export function connectFleet(source: TelemetrySource): () => void {
   const { dispatch } = useFleet.getState();
   activeSource = source;
   // Monotonic page clock: ages must not jump when the computer's wall clock is changed.
-  const timer = setInterval(() => dispatch({ kind: "tick", now: performance.now(), wall: Date.now() }), TICK_MS);
+  const timer = setInterval(() => {
+    // A background tab may run this only once a minute; a replay must deliver what is due
+    // first, or every drone would look a minute old and "link lost" (Lesson 12).
+    source.poll?.();
+    dispatch({ kind: "tick", now: performance.now(), wall: Date.now() });
+  }, TICK_MS);
   const stop = source.start({
     onMessage: (msg) => dispatch({ kind: "message", msg, at: performance.now() }),
     onState: (state, retryInMs) => {

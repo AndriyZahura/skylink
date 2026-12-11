@@ -10,3 +10,4 @@ export * from "./draft.ts";
 export * from "./routefiles.ts";
 export * from "./alerts.ts";
 export * from "./lossy-source.ts";
+export * from "./replay.ts";

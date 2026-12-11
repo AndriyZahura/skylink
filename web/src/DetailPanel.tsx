@@ -3,13 +3,19 @@ import { AttitudeIndicator } from "./AttitudeIndicator.tsx";
 import { BadLink } from "./BadLink.tsx";
 import { CommandBar } from "./CommandBar.tsx";
 import { DASH, fmt, positionText } from "./format.ts";
+import { REPLAY } from "./mode.ts";
+import { PlayerBar } from "./PlayerBar.tsx";
+import { RouteEditor } from "./RouteEditor.tsx";
 import { linkStatus, useFleet } from "./store.ts";
 
 export function DetailPanel() {
   const view = useFleet((s) => (s.selectedId === null ? undefined : s.drones[s.selectedId]));
   const connection = useFleet((s) => s.connection);
   const now = useFleet((s) => s.now);
-  if (!view) return <section className="detail hint">Click a drone in the list or on the map.</section>;
+  if (!view) {
+    const hint = REPLAY ? "Click a drone in the list or on the map, then press Play." : "Click a drone in the list or on the map.";
+    return <section className="detail hint">{hint}</section>;
+  }
 
   const { snap: s, missed } = view;
   const link = linkStatus(connection, view, now);
@@ -42,7 +48,14 @@ export function DetailPanel() {
             <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
           ))}
         </dl>
-        <CommandBar snap={s} linkOk={link === "ok"} />
+        {REPLAY ? (
+          <>
+            <PlayerBar droneId={s.drone_id} />
+            <RouteEditor snap={s} linkOk={false} />
+          </>
+        ) : (
+          <CommandBar snap={s} linkOk={link === "ok"} />
+        )}
         <BadLink snap={s} />
       </div>
       <AttitudeIndicator roll={s.attitude.roll_deg} pitch={s.attitude.pitch_deg} />

@@ -22,6 +22,10 @@ export class LossySource implements TelemetrySource {
     this.clock = opts.clock ?? (() => performance.now());
   }
 
+  poll(): void {
+    this.inner.poll?.();
+  }
+
   start(h: SourceHandlers): () => void {
     return this.inner.start({
       onState: h.onState,

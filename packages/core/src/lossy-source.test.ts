@@ -63,3 +63,12 @@ describe("LossySource (the bad-link switch inside the page)", () => {
     expect(inner.sent).toEqual([m]);
   });
 });
+
+describe("LossySource.poll (Lesson 12)", () => {
+  it("passes poll on to the source inside it", () => {
+    let polled = 0;
+    const inner = { start: () => () => {}, send: () => true, poll: () => { polled++; } };
+    new LossySource(inner, () => undefined).poll();
+    expect(polled).toBe(1);
+  });
+});

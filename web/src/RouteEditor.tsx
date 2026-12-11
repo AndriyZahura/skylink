@@ -5,6 +5,7 @@ import {
   canUploadRoute, draftProblem, MAX_ALT_M, MIN_ALT_M, removePoint, setAltitude, type Snapshot, type Waypoint,
 } from "@skylink/core";
 import { FarWarning, LoadRouteFile, SaveRoute } from "./RouteFiles.tsx";
+import { REPLAY, REPO_URL } from "./mode.ts";
 import { latestCommand, uploadRoute, useFleet } from "./store.ts";
 
 export function RouteEditor({ snap, linkOk }: { snap: Snapshot; linkOk: boolean }) {
@@ -68,11 +69,17 @@ export function RouteEditor({ snap, linkOk }: { snap: Snapshot; linkOk: boolean 
         ))}
       </ol>
       {problem && <div className="command-hint">{problem}</div>}
+      {REPLAY && (
+        <div className="command-hint">
+          This page plays recordings: a route can be drawn and saved here, but not flown.
+          To fly it, run skylink live with the simulator (<a href={REPO_URL}>how</a>).
+        </div>
+      )}
       <div className="command-buttons">
-        <button className="upload" disabled={frozen || uploading || problem !== null || !canUploadRoute(snap, linkOk)}
+        {!REPLAY && <button className="upload" disabled={frozen || uploading || problem !== null || !canUploadRoute(snap, linkOk)}
           onClick={() => uploadRoute(id, points)}>
           Upload route
-        </button>
+        </button>}
         <button disabled={frozen || points.length === 0} onClick={() => setDraft([])}>Clear</button>
         <button disabled={frozen} onClick={() => dispatch({ kind: "edit-cancel" })}>Cancel</button>
       </div>

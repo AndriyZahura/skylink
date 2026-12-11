@@ -249,6 +249,14 @@ pymavlink is the reference MAVLink library.
   controls map onto recordings.)
 - The bad-link switch drops messages inside the page, so the real alert code
   fires.
+- Lesson 12 (you, 2026-12-11, "approved" on Claude's picks): 4 drones, one fixed
+  recording each (two clips were flown by drone 3, so the replay gives every clip its
+  own drone number); each drone has its own Play / Pause / Stop and time. Visitors
+  can't swap clips between drones (simpler than the per-drone picker above; fits today).
+  The replay clock is written by Claude, not by hand (§9), read by you. Repo
+  `AndriyZahura/skylink` (your personal account, 2026-12-11), public, created only on your word; commit history rewritten
+  to the GitHub no-reply address before the first push; a minimal README goes out with
+  the deploy, the full README v1 still waits for Retro 2.
 - Route import/export works here too: an imported route shows on the map, but
   can't be flown (no simulator). The page says so, with a link to how to run it live.
 - Later (Step 2): the ESP32 appears as one more drone from a recording of your

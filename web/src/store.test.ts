@@ -318,3 +318,19 @@ describe("review fixes (Lesson 10)", () => {
     expect(s.alerts).toEqual([]);
   });
 });
+
+describe("connectFleet (Lesson 12 review fix)", () => {
+  it("polls the source right before every tick, so a throttled background tab sees fresh data", async () => {
+    const { vi } = await import("vitest");
+    const { connectFleet, useFleet } = await import("./store.ts");
+    vi.useFakeTimers();
+    const order: string[] = [];
+    const unsub = useFleet.subscribe((s, prev) => { if (s.now !== prev.now) order.push("tick"); });
+    const stop = connectFleet({ start: () => () => {}, send: () => false, poll: () => order.push("poll") });
+    vi.advanceTimersByTime(1000);
+    stop();
+    unsub();
+    vi.useRealTimers();
+    expect(order.slice(0, 4)).toEqual(["poll", "tick", "poll", "tick"]);
+  });
+});
