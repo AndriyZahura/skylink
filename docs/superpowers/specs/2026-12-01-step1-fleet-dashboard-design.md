@@ -319,6 +319,9 @@ pymavlink is the reference MAVLink library.
     created only when you ask; until then everything stays local, and the deploy
     workflow is written and checked here first.
 13. README v1 with architecture diagram.
+    - You, 2026-12-11: written and pushed TODAY, before Retro 2 (the demo goes out on Friday;
+      Retro 2 at the weekend, still 42 questions). The README is about the project only: no
+      "What I learned" (told in interviews), no personal goal sentence, no mention of AI.
     - **Retro 2 (gate, you):** 42 questions on Lessons 7–13, run by the learning
       session. The README is not released until it is passed. Same re-teach rule.
       Same size and format as Retro 1 (about 6 questions per lesson), about 3 h
