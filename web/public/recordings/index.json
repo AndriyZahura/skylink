@@ -1,0 +1,32 @@
+{
+  "recordings": [
+    {
+      "file": "grid-survey.jsonl",
+      "name": "grid-survey",
+      "drone_id": 1,
+      "duration_s": 137.511,
+      "points": 8
+    },
+    {
+      "file": "perimeter-patrol.jsonl",
+      "name": "perimeter-patrol",
+      "drone_id": 2,
+      "duration_s": 141.533,
+      "points": 5
+    },
+    {
+      "file": "point-to-point.jsonl",
+      "name": "point-to-point",
+      "drone_id": 3,
+      "duration_s": 139.523,
+      "points": 2
+    },
+    {
+      "file": "low-battery-patrol.jsonl",
+      "name": "low-battery-patrol",
+      "drone_id": 3,
+      "duration_s": 133.765,
+      "points": 12
+    }
+  ]
+}

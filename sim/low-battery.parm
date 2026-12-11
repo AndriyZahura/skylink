@@ -1,0 +1,12 @@
+# Lesson 11: a tiny battery for the low-battery demo flight (only the copter named by
+# LOW_BATTERY_SYSID gets this file). The autopilot itself flies home when it runs low.
+# SITL draws about 28 A in flight (run 1: 31 % of 3300 mAh in 130 s), so ~8 mAh a second.
+# Capacity in mAh (normal: 3300): about 2 minutes of flight.
+BATT_CAPACITY 1000
+# At 650 mAh left (~45 s after take-off): low-battery failsafe, action 2 = RTL (fly home
+# and land). The way home (~60 s) takes the % under the page's 30 % "low" line.
+BATT_LOW_MAH 650
+BATT_FS_LOW_ACT 2
+# At 50 mAh left: critical failsafe, action 1 = land where it is.
+BATT_CRT_MAH 50
+BATT_FS_CRT_ACT 1

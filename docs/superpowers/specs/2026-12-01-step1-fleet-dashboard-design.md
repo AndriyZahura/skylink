@@ -258,6 +258,15 @@ pymavlink is the reference MAVLink library.
 - 3–4 survey/patrol routes: a grid survey, a perimeter patrol, a point-to-point
   run, one with a low battery that triggers a return home.
 - A script flies them against SITL and saves the files into the web app.
+- Cutting (you, 2026-12-11: "A"): the bridge writes everything it sends into one
+  `.jsonl` per run (plus one `.tlog` per copter); a separate script cuts that into one
+  file per (drone, flight), take-off to landing. The recorder stays "write what you
+  send", the cut is a plain tested function, and any live demo can be recorded.
+- Low-battery flight (you, 2026-12-11: "include now"): one copter starts with a tiny
+  battery (its start-up settings only, no code), so the autopilot itself flies home.
+- Claude's calls: times are monotonic seconds since the run started (wall time once, in
+  the header); routes are flown in real time (sim speed-up would speed up the replay
+  too); clips go to `web/public/recordings/` with an `index.json`, tlogs to `demo/tlog/`.
 
 ## 9. Who writes what
 

@@ -8,6 +8,7 @@ services:
     init: true            # forwards Ctrl-C / docker stop to run-fleet.sh
     environment:
       FLEET_SIZE: "3"
+      LOW_BATTERY_SYSID: "${LOW_BATTERY_SYSID:-}"   # Lesson 11: e.g. 3 = copter 3 gets a tiny battery
     ports:
       - "127.0.0.1:5760:5760"
       - "127.0.0.1:5770:5770"

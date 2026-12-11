@@ -10,6 +10,8 @@ dependencies = [
 
 [project.scripts]
 bridge = "skylink_bridge.main:main"
+cut-recording = "skylink_bridge.cut:main"
+fly-demo = "skylink_bridge.demo_flights:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

@@ -14,12 +14,14 @@ import errno
 import os
 import sys
 import time
+from pathlib import Path
 
 from websockets.asyncio.server import serve
 
 from skylink_bridge.events import EventDetector
 from skylink_bridge.intake import CHAOS, UPLOAD, command_result
 from skylink_bridge.link import VehicleLink
+from skylink_bridge.recorder import Recorder
 from skylink_bridge.server import Hub, allowed_origins
 from skylink_bridge.snapshot import build_snapshot, encode
 from skylink_bridge.table import render_table
@@ -169,16 +171,30 @@ async def _table_loop(links, hub, ws_port: int) -> None:
     while True:
         sys.stdout.write("\033[2J\033[H")   # clear screen, cursor home
         print(f"skylink bridge: {len(links)} copters, ws://{WS_HOST}:{ws_port}, "
-              f"{len(hub.clients)} clients (Ctrl-C to stop)\n")
+              f"{len(hub.clients)} clients (Ctrl-C to stop)")
+        if hub.recorder is not None:
+            print(f"RECORDING to {hub.recorder.folder}")
+        elif hub.record_error is not None:
+            print(f"RECORDING FAILED, stopped: {hub.record_error}")
+        print()
         print(render_table(links, time.monotonic()))
         sys.stdout.flush()
         await asyncio.sleep(TABLE_S)
 
 
-async def run(ports: list[int], ws_port: int) -> None:
-    links = [VehicleLink(p) for p in ports]
+def start_recorder(record_dir: str | None) -> Recorder | None:
+    """SKYLINK_RECORD=<folder>: record this run into <folder>/<date-time>/ (Lesson 11)."""
+    if not record_dir:
+        return None
+    return Recorder(Path(record_dir) / time.strftime("%Y%m%d-%H%M%S"))
+
+
+async def run(ports: list[int], ws_port: int, record_dir: str | None = None) -> None:
+    recorder = start_recorder(record_dir)
+    links = [VehicleLink(p, tlog_path=recorder.tlog_path(p) if recorder else None) for p in ports]
     hub = Hub(on_message=lambda msg, client_id:
-              handle_message(links, hub, msg, client_id, time.monotonic()))
+              handle_message(links, hub, msg, client_id, time.monotonic()),
+              recorder=recorder)
     try:
         async with serve(hub.handler, WS_HOST, ws_port, origins=allowed_origins()):
             await asyncio.gather(_poll_loop(links), _tick_loop(links, hub),
@@ -186,13 +202,15 @@ async def run(ports: list[int], ws_port: int) -> None:
     finally:
         for link in links:
             link.close()
+        if recorder is not None:
+            recorder.close()
 
 
 def main() -> None:
     ports = parse_ports(os.environ.get("SKYLINK_PORTS", DEFAULT_PORTS))
     ws_port = int(os.environ.get("SKYLINK_WS_PORT", DEFAULT_WS_PORT))
     try:
-        asyncio.run(run(ports, ws_port))
+        asyncio.run(run(ports, ws_port, os.environ.get("SKYLINK_RECORD")))
     except KeyboardInterrupt:
         pass
     except OSError as e:

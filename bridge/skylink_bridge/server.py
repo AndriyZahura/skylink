@@ -31,7 +31,10 @@ def allowed_origins() -> list[str | None]:
 
 
 class Hub:
-    def __init__(self, on_message: Callable[[dict, int], None] | None = None) -> None:
+    def __init__(self, on_message: Callable[[dict, int], None] | None = None,
+                 recorder=None) -> None:
+        self.recorder = recorder   # Lesson 11: gets every message sent to all screens
+        self.record_error: str | None = None   # set when recording failed and was switched off
         self.clients: set[ServerConnection] = set()
         self.by_id: dict[int, ServerConnection] = {}   # client_id -> connection
         self.latest: dict[int, str] = {}   # drone_id -> last encoded snapshot
@@ -100,4 +103,10 @@ class Hub:
         self.publish(text)
 
     def publish(self, text: str) -> None:
-        broadcast(self.clients, text)
+        broadcast(self.clients, text)   # the screens first: recording must never hold them up
+        if self.recorder is not None:
+            try:
+                self.recorder.write(text)
+            except OSError as e:   # disk full, folder gone: stop recording, keep the bridge
+                self.record_error = f"{e.__class__.__name__}: {e}"
+                self.recorder = None

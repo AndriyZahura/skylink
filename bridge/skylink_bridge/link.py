@@ -5,6 +5,8 @@ print "EOF on TCP socket" on every read; we turn that into an exception instead.
 """
 from __future__ import annotations
 
+import sys
+
 import skylink_bridge  # noqa: F401  (sets MAVLINK20 before pymavlink loads)
 from pymavlink import mavutil
 
@@ -45,7 +47,7 @@ def _raise_link_lost(*_args) -> None:
 
 
 class VehicleLink:
-    def __init__(self, port: int, host: str = "127.0.0.1") -> None:
+    def __init__(self, port: int, host: str = "127.0.0.1", tlog_path=None) -> None:
         self.port = port
         self.host = host
         self.state: VehicleState | None = None
@@ -59,6 +61,7 @@ class VehicleLink:
         self._last_rx = 0.0
         self._last_wire_rx = 0.0   # last packet that reached the socket, chaos or not (silence rule)
         self.chaos = Chaos()       # the operator's test switch: kept over reconnects
+        self.tlog_path = tlog_path   # Lesson 11: raw MAVLink log of this copter, or None
         self._last_gcs_hb = 0.0
         self._rates_sent = False
         self.statustexts: list[tuple[int, str]] = []   # (severity, text); the reader clears it
@@ -133,6 +136,9 @@ class VehicleLink:
                 self._conn.close()
             except OSError:
                 pass
+            logfile = getattr(self._conn, "logfile", None)   # pymavlink's close leaves it open
+            if logfile is not None:
+                logfile.close()
         self._conn = None
         self.connected = False
 
@@ -148,6 +154,13 @@ class VehicleLink:
             self._schedule_retry(now, e.strerror or str(e))
             return
         conn.handle_eof = conn.handle_disconnect = _raise_link_lost
+        if self.tlog_path is not None:
+            # Append: after a reconnect the same file goes on (one tlog per copter per run).
+            try:
+                conn.setup_logfile(str(self.tlog_path), mode="ab")
+            except OSError as e:   # no tlog is no reason to lose the drone
+                print(f"port {self.port}: no tlog ({e}); going on without it", file=sys.stderr)
+                self.tlog_path = None
         self._conn = conn
         self.connected = True
         # Keep the last failure reason visible until data really flows.

@@ -244,3 +244,35 @@ unknown_drone), and everyone sees it as an event of kind `command`.
 A cut does not make the bridge reconnect: packets still arrive on the socket, so the
 5 s silence rule does not fire. What the operator sees is a growing heartbeat age.
 Only incoming packets are dropped; commands still go out (their answers may be lost).
+
+## Recordings (Lesson 11)
+
+The bridge records a run when started with `SKYLINK_RECORD=<folder>`
+(e.g. `SKYLINK_RECORD=../demo/runs uv run bridge`). One folder per run, named by its
+start time:
+
+- `bridge.jsonl`: line 1 is a header, then one line per message sent to every screen
+  (snapshot, event, route), exactly as sent. `command_result` is not recorded: it goes
+  to one screen only, and a replay has no one who asked.
+
+  ```ts
+  type RunHeader = { skylink_recording: 1; started: string /* ISO, UTC */; started_ms: number };
+  type Line = { t: number /* s since the run started, monotonic, 3 decimals */; msg: BridgeMessage };
+  ```
+- `port-<N>.tlog`: raw MAVLink from that copter (pymavlink's tlog: 8-byte time + packet),
+  for QGroundControl / Mission Planner. Packets thrown away by the chaos switch are
+  still in it: the tlog is what reached the socket.
+
+`uv run cut-recording <run folder> 1=grid-survey ...` cuts a run into clips for the
+public page, one per (drone, flight), armed to disarmed plus 3 s each side:
+
+- `web/public/recordings/<name>.jsonl`: a clip header, then that drone's lines only,
+  `t` starting at 0. A route sent before the clip starts is put first, at `t = 0`, so
+  the page can draw the line; a route sent inside the clip stays where it was.
+
+  ```ts
+  type ClipHeader = { skylink_recording: 1; name: string; drone_id: number; duration_s: number;
+                      points: number; from_run: string; started_ms: number };
+  ```
+- `web/public/recordings/index.json`: `{ recordings: [{ file, name, drone_id, duration_s, points }] }`.
+- The run's tlogs are copied to `demo/tlog/<run>/`.

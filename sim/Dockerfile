@@ -29,5 +29,6 @@ RUN ./waf configure --board sitl \
 
 # Fleet runner: starts FLEET_SIZE copters (see run-fleet.sh).
 COPY run-fleet.sh /usr/local/bin/run-fleet.sh
+COPY low-battery.parm /usr/local/share/skylink/low-battery.parm
 EXPOSE 5760 5770 5780 5790 5800
 CMD ["run-fleet.sh"]

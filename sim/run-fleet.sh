@@ -11,6 +11,9 @@ fi
 
 ARDUCOPTER="${ARDUCOPTER:-/ardupilot/build/sitl/bin/arducopter}"   # override only for tests
 DEFAULTS=/ardupilot/Tools/autotest/default_params/copter.parm
+# Lesson 11: LOW_BATTERY_SYSID=<n> gives copter n a tiny battery (low-battery.parm).
+LOW_BATTERY_SYSID="${LOW_BATTERY_SYSID:-}"
+LOW_BATTERY_PARM=/usr/local/share/skylink/low-battery.parm
 # CMAC test field (ArduPilot default sim home): lat, lon, alt (m AMSL), heading (deg).
 HOME_LAT=-35.363261
 HOME_LON=149.165230
@@ -30,12 +33,18 @@ for ((i = 0; i < FLEET_SIZE; i++)); do
   dir="/sim/copter-$i"
   mkdir -p "$dir"
   lat=$(awk -v a="$HOME_LAT" -v s="$LAT_STEP" -v i="$i" 'BEGIN { printf "%.6f", a + s * i }')
-  echo "[fleet] copter-$i: sysid $((i + 1)), tcp $((5760 + 10 * i)), home $lat,$HOME_LON"
+  defaults="$DEFAULTS"
+  note=""
+  if [[ "$LOW_BATTERY_SYSID" == "$((i + 1))" ]]; then
+    defaults="$DEFAULTS,$LOW_BATTERY_PARM"
+    note=", tiny battery"
+  fi
+  echo "[fleet] copter-$i: sysid $((i + 1)), tcp $((5760 + 10 * i)), home $lat,$HOME_LON$note"
   cd "$dir"
   "$ARDUCOPTER" --model + --speedup 1 \
     --instance "$i" --sysid "$((i + 1))" \
     --home "$lat,$HOME_LON,$HOME_ALT,$HOME_HDG" \
-    --defaults "$DEFAULTS" \
+    --defaults "$defaults" \
     --serial0 tcp:0 \
     > >(sed -u "s/^/[copter-$i] /") 2>&1 &
   pids+=("$!")
