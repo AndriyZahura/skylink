@@ -31,6 +31,9 @@ def render_table(links, now: float) -> str:
             continue
         # Lost link: keep the last known values (like a real ground station) and say why.
         suffix = "" if link.connected else f"  <- no link: {link.status}"
+        chaos = link.chaos.describe(now)   # the test switch: say so, or the loss looks real
+        if chaos != "off":
+            suffix += f"  <- chaos: {chaos}"
         q = link.quality
         armed = DASH if s.armed is None else ("YES" if s.armed else "no")
         fix = GPS_FIX_NAMES.get(s.gps_fix, str(s.gps_fix))

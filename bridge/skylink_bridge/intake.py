@@ -17,6 +17,8 @@ MAX_REQUEST_ID = 64
 MAX_WAYPOINTS = 50
 ALT_MIN_M, ALT_MAX_M = 2, 120   # above home; 120 m is the usual legal ceiling for drones
 UPLOAD = "upload_route"
+CHAOS = "chaos"
+CUT_MAX_S = 60
 
 
 def command_result(request_id: str, drone_id: int | None, action: str,
@@ -73,15 +75,16 @@ def _waypoints(raw) -> tuple[list[dict] | None, str | None]:
 
 
 def parse_message(text: str) -> tuple[dict | None, str | None]:
-    """(message, None) if `text` is a valid `command` or `upload_route`, else (None, why not).
-    Both come back with an "action" ("upload_route" for an upload), so answers look the same."""
+    """(message, None) if `text` is a valid `command`, `upload_route` or `chaos`, else (None, why not).
+    All come back with an "action" ("upload_route" for an upload, "chaos" for chaos),
+    so answers look the same."""
     if not isinstance(text, str) or len(text) > MAX_TEXT:
         return None, f"message is over {MAX_TEXT} bytes or not text"
     msg = _load(text)
     if msg is None:
         return None, "not a JSON object"
     kind = msg.get("type")
-    if kind not in ("command", UPLOAD):
+    if kind not in ("command", UPLOAD, CHAOS):
         return None, f"unknown message type {str(kind)[:20]!r}"
     if not _valid_request_id(msg.get("request_id")):
         return None, f"request_id must be a string of 1-{MAX_REQUEST_ID} characters"
@@ -93,6 +96,14 @@ def parse_message(text: str) -> tuple[dict | None, str | None]:
             return None, error
         return {"type": UPLOAD, "request_id": msg["request_id"], "drone_id": msg["drone_id"],
                 "action": UPLOAD, "waypoints": waypoints}, None
+    if kind == CHAOS:
+        drop, cut = msg.get("drop_percent"), msg.get("cut_s")
+        if not (_is_int(drop) and 0 <= drop <= 100):
+            return None, "drop_percent must be a whole number 0-100"
+        if not (_is_number(cut) and 0 <= cut <= CUT_MAX_S):
+            return None, f"cut_s must be a number 0-{CUT_MAX_S}"
+        return {"type": CHAOS, "request_id": msg["request_id"], "drone_id": msg["drone_id"],
+                "action": CHAOS, "drop_percent": drop, "cut_s": float(cut)}, None
     if msg.get("action") not in ACTIONS:
         return None, f"action must be one of {', '.join(ACTIONS)}"
     return {k: msg[k] for k in ("type", "request_id", "drone_id", "action")}, None
@@ -105,6 +116,8 @@ def bad_request_reply(text: str, error: str) -> str | None:
     if msg is None or not _valid_request_id(msg.get("request_id")):
         return None
     drone_id = msg["drone_id"] if _is_int(msg.get("drone_id")) else None
-    action = UPLOAD if msg.get("type") == UPLOAD else msg["action"] if msg.get("action") in ACTIONS else ""
+    kind = msg.get("type")
+    action = (kind if kind in (UPLOAD, CHAOS)
+              else msg["action"] if msg.get("action") in ACTIONS else "")
     return json.dumps(command_result(msg["request_id"], drone_id, action, "bad_request", error),
                       separators=(",", ":"))

@@ -30,7 +30,8 @@ type Snapshot = {
   gps:      { fix: string | null; sats: number | null };
   mission:  { current: number | null };   // index into this drone's `route` (0 = first point)
   link:     { connected: boolean; loss_percent: number | null;
-              heartbeat_age_s: number | null; status: string };
+              heartbeat_age_s: number | null; status: string;
+              chaos: { drop_percent: number; cut_left_s: number } };   // Lesson 10; 0, 0 = off
 };
 ```
 
@@ -52,6 +53,8 @@ Rules:
 - `mission.current` is the route point the drone is flying to (MISSION_CURRENT, asked
   at 1 Hz), as an index into the `route` message's `waypoints`. `null` while it flies
   to no route point (the take off, no known route).
+- `link.chaos` is the test switch the bridge applies to this drone's incoming MAVLink
+  (see `chaos` below): the % of packets it throws away, and the seconds left of a full cut.
 - A drone that has never sent anything gets no snapshot (`drone_id` is its
   sysid, and that is unknown until its first message).
 
@@ -218,4 +221,26 @@ any web page open in the browser could open `ws://127.0.0.1:8765`. Allowed:
 `http://127.0.0.1:5173`, `http://localhost:5173`, no Origin at all (Node tools),
 and the comma list in env `SKYLINK_ORIGINS`. Anything else gets HTTP 403.
 
-`chaos`: coming in Lesson 10.
+## Screen → bridge: `chaos` (Lesson 10)
+
+A test switch: make one drone's MAVLink link bad on purpose, so alerts can be seen.
+Over TCP on one machine nothing is ever lost (TCP re-sends), so the bridge throws
+packets away itself, **before** it counts them: the link quality math sees real gaps.
+
+```ts
+type ChaosMsg = {
+  type: "chaos";
+  request_id: string;
+  drone_id: number;
+  drop_percent: number;   // whole number 0-100: throw away this % of incoming packets
+  cut_s: number;          // 0-60: drop everything for this many seconds, from now. 0 = no cut
+};
+```
+
+Each message sets the whole switch: `{drop_percent: 0, cut_s: 0}` turns it off.
+The answer is a `command_result` with action `"chaos"` (accepted, bad_request or
+unknown_drone), and everyone sees it as an event of kind `command`.
+
+A cut does not make the bridge reconnect: packets still arrive on the socket, so the
+5 s silence rule does not fire. What the operator sees is a growing heartbeat age.
+Only incoming packets are dropped; commands still go out (their answers may be lost).

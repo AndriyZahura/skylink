@@ -1,4 +1,6 @@
+import { streamLossPercent } from "@skylink/core";
 import { AttitudeIndicator } from "./AttitudeIndicator.tsx";
+import { BadLink } from "./BadLink.tsx";
 import { CommandBar } from "./CommandBar.tsx";
 import { DASH, fmt, positionText } from "./format.ts";
 import { linkStatus, useFleet } from "./store.ts";
@@ -29,7 +31,7 @@ export function DetailPanel() {
     ["Link", linkText],
     // Frozen while we hear nothing, so it would lie: hide it.
     ["Heartbeat age", link === "unknown" ? DASH : fmt(s.link.heartbeat_age_s, 1, " s")],
-    ["Stream gaps", String(missed)],
+    ["Page loss (5 s)", `${fmt(streamLossPercent(view.gaps, now), 1, "%")} · ${missed} missed in all`],
   ];
 
   return (
@@ -41,6 +43,7 @@ export function DetailPanel() {
           ))}
         </dl>
         <CommandBar snap={s} linkOk={link === "ok"} />
+        <BadLink snap={s} />
       </div>
       <AttitudeIndicator roll={s.attitude.roll_deg} pitch={s.attitude.pitch_deg} />
     </section>

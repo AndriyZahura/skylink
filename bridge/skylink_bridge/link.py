@@ -8,6 +8,7 @@ from __future__ import annotations
 import skylink_bridge  # noqa: F401  (sets MAVLINK20 before pymavlink loads)
 from pymavlink import mavutil
 
+from skylink_bridge.chaos import Chaos
 from skylink_bridge.commands import CommandTracker
 from skylink_bridge.link_quality import LinkQuality
 from skylink_bridge.mission import MissionItem, MissionUpload
@@ -56,6 +57,8 @@ class VehicleLink:
         self._next_attempt = 0.0
         self._connected_at = 0.0
         self._last_rx = 0.0
+        self._last_wire_rx = 0.0   # last packet that reached the socket, chaos or not (silence rule)
+        self.chaos = Chaos()       # the operator's test switch: kept over reconnects
         self._last_gcs_hb = 0.0
         self._rates_sent = False
         self.statustexts: list[tuple[int, str]] = []   # (severity, text); the reader clears it
@@ -150,7 +153,7 @@ class VehicleLink:
         # Keep the last failure reason visible until data really flows.
         self.status = ("no data yet" if self._failures == 0
                        else f"no data yet (last try: {self.status})")
-        self._connected_at = self._last_rx = now
+        self._connected_at = self._last_rx = self._last_wire_rx = now
         self._last_gcs_hb = 0.0
         self._rates_sent = False
         self.quality.reset()
@@ -167,9 +170,10 @@ class VehicleLink:
         self._schedule_retry(now, reason)
 
     def _check_silence(self, now: float) -> None:
-        if now - self._last_rx < SILENCE_S:
+        # Wire time, not _last_rx: a chaos cut throws packets away, but the socket is alive.
+        if now - self._last_wire_rx < SILENCE_S:
             return
-        if self.state is None or self._last_rx == self._connected_at:
+        if self.state is None or self._last_wire_rx == self._connected_at:
             raise LinkLost(f"no data for {SILENCE_S:.0f} s (port busy with another client?)")
         raise LinkLost(f"no data for {SILENCE_S:.0f} s")
 
@@ -182,6 +186,9 @@ class VehicleLink:
             if msg.get_type() == "BAD_DATA":   # e.g. SITL boot text before MAVLink
                 continue
             if msg.get_srcComponent() != AUTOPILOT_COMPONENT:
+                continue
+            self._last_wire_rx = now
+            if self.chaos.drop(now):   # before anything counts it: the loss math must see the gap
                 continue
             self._last_rx = now
             self._failures = 0

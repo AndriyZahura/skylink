@@ -11,7 +11,7 @@ function snap(armed: boolean | null, landed_state: LandedState | null, alt_m = 0
     battery: { pct: 100, volts: 12.6 },
     gps: { fix: "3D", sats: 10 },
     mission: { current: null },
-    link: { connected: true, loss_percent: 0, heartbeat_age_s: 0.2, status: "ok" },
+    link: { connected: true, loss_percent: 0, heartbeat_age_s: 0.2, status: "ok", chaos: { drop_percent: 0, cut_left_s: 0 } },
   };
 }
 

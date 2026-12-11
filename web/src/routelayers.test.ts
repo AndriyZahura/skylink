@@ -15,7 +15,7 @@ function state(current: number | null): FleetState {
   s2.mission.current = current;
   return {
     ...initialFleet,
-    drones: { 2: { snap: s2, trail: [], missed: 0, receivedAt: 0 }, 3: { snap: snap(3, 0), trail: [], missed: 0, receivedAt: 0 } },
+    drones: { 2: { snap: s2, trail: [], missed: 0, receivedAt: 0, gaps: [], hadFix: true }, 3: { snap: snap(3, 0), trail: [], missed: 0, receivedAt: 0, gaps: [], hadFix: true } },
     routes: { 2: wps, 3: null },
   };
 }

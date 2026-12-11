@@ -34,6 +34,9 @@ def build_snapshot(link, seq: int, now: float, ts_ms: int) -> dict | None:
             "loss_percent": q.loss_percent(now) if link.receiving else None,
             "heartbeat_age_s": q.heartbeat_age(now),
             "status": link.status,
+            # The test switch (Lesson 10): so every screen can show that this link is faked bad.
+            "chaos": {"drop_percent": link.chaos.drop_percent,
+                      "cut_left_s": link.chaos.cut_left_s(now)},
         },
     }
 

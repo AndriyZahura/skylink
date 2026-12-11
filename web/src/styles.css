@@ -5,9 +5,9 @@ body { font: 14px/1.4 system-ui, sans-serif; color: #1d2330; background: #f4f5f7
 .layout {
   height: 100%;
   display: grid;
-  grid-template-columns: 300px 1fr;
+  grid-template-columns: 300px 1fr 320px;
   grid-template-rows: auto minmax(220px, 1fr) auto;
-  grid-template-areas: "top top" "fleet map" "detail detail";
+  grid-template-areas: "top top top" "fleet map side" "detail detail side";
 }
 
 .topbar { grid-area: top; display: flex; gap: 16px; align-items: center; padding: 8px 16px;
@@ -30,7 +30,7 @@ body { font: 14px/1.4 system-ui, sans-serif; color: #1d2330; background: #f4f5f7
 
 .map { grid-area: map; }
 
-.detail { grid-area: detail; display: flex; gap: 24px; padding: 12px 16px; background: #fff;
+.detail { grid-area: detail; display: flex; align-items: flex-start; gap: 24px; padding: 12px 16px; background: #fff;
   border-top: 1px solid #d5d9e0; overflow: auto; max-height: 40vh; }
 .detail dl { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 2px 24px;
   align-content: start; flex: 1; }
@@ -42,7 +42,7 @@ body { font: 14px/1.4 system-ui, sans-serif; color: #1d2330; background: #f4f5f7
 .hint { color: #5a6475; padding: 12px 16px; }
 
 /* Lesson 6: command bar under the details */
-.detail-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.detail-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-bottom: 24px; }
 .commands { display: flex; flex-direction: column; gap: 6px; }
 .command-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .command-buttons button { padding: 5px 12px; border: 1px solid #b9c2d0; border-radius: 4px; background: #f4f6f9;
@@ -73,3 +73,34 @@ body { font: 14px/1.4 system-ui, sans-serif; color: #1d2330; background: #f4f5f7
 .file-button:hover:not(.disabled) { background: #e3e8ef; }
 .file-button.disabled { color: #a3abb8; cursor: not-allowed; }
 .file-button input { display: none; }
+
+/* Lesson 10: alerts, event stream, bad-link switch */
+.alert-count { padding: 1px 8px; border-radius: 4px; background: #2d3748; font-size: 12px; }
+.alert-count.warning { background: #b7791f; }
+.alert-count.critical { background: #c53030; font-weight: 600; }
+.side { grid-area: side; overflow: auto; background: #fff; border-left: 1px solid #d5d9e0; padding: 8px 12px;
+  font-size: 13px; min-height: 0; }
+.side h3 { font-size: 13px; margin: 8px 0 4px; color: #5a6475; }
+.side .hint { padding: 0; }
+.alert-list, .event-list { list-style: none; margin: 0; padding: 0; }
+.alert-list li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 4px 6px;
+  border-left: 3px solid #b7791f; margin-bottom: 4px; background: #fffaf0; }
+.alert-list li.critical { border-color: #c53030; background: #fff5f5; }
+.alert-list li.cleared { opacity: 0.6; }
+.alert-state { color: #5a6475; font-size: 12px; margin-left: auto; }
+.alert-list button, .toast button { font: inherit; font-size: 12px; padding: 1px 8px; cursor: pointer; }
+.event-list li { padding: 2px 0; border-bottom: 1px solid #f0f2f5; font-variant-numeric: tabular-nums; }
+.event-list li.warning { color: #975a16; }
+.event-list li.critical { color: #c53030; font-weight: 600; }
+.event-list li.from-alert { background: #fffaf0; }
+.event-time { color: #8a8f98; }
+.toasts { position: fixed; top: 52px; right: 336px; z-index: 10; display: flex; flex-direction: column; gap: 6px;
+  max-width: 360px; }
+.toast { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 12px;
+  border-radius: 6px; background: #fffaf0; border: 1px solid #b7791f; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+.toast.critical { background: #fff5f5; border-color: #c53030; color: #9b1c1c; font-weight: 600; }
+.toast.more { font-size: 12px; color: #5a6475; background: #fff; border-color: #d5d9e0; }
+.bad-link { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding-top: 6px;
+  border-top: 1px dashed #d5d9e0; }
+.bad-link-row { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.bad-link-label { font-size: 13px; min-width: 280px; }

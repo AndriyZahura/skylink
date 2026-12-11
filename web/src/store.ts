@@ -1,6 +1,8 @@
 // All page state, changed only by reduce(). Components read slices with useFleet(selector).
-import { hasFix, SeqTracker, type Action, type BridgeMessage, type CommandResult,
-  type ConnectionState, type Snapshot, type TelemetrySource, type Waypoint } from "@skylink/core";
+import { ackAlert, alertConditions, hasFix, isGoodFix, LOSS_WINDOW_MS, SeqTracker, stepAlerts, streamLossPercent,
+  type Action, type Alert, type BridgeMessage, type CommandResult, type ConnectionState, type DroneEvent,
+  type DroneHealth, type GapSample, type ScreenChaos, type Snapshot, type TelemetrySource, type Waypoint,
+} from "@skylink/core";
 import { create } from "zustand";
 
 export const TRAIL_POINTS = 50; // ≈ 10 s at 5 Hz: enough to see where a drone came from
@@ -9,16 +11,29 @@ const TICK_MS = 500;
 export const MAX_COMMANDS = 20; // the panel shows only the newest per drone; keep a few, not all
 // The bridge answers every command within ~3.5 s (3 s per step). Much longer = something broke.
 export const SILENT_MS = 10_000;
+export const MAX_EVENTS = 200; // the event stream window: newest first, the oldest fall off
 
 export type DroneView = {
   snap: Snapshot;
   trail: [number, number][]; // [lon, lat]: GeoJSON order
   missed: number; // snapshots lost between bridge and page
   receivedAt: number; // page clock (performance.now, monotonic) when its last snapshot arrived
+  gaps: GapSample[]; // last 5 s of snapshots and the gap before each: stream-layer loss %
+  hadFix: boolean; // GPS "lost" alerts need a fix to lose
+};
+
+/** One line of the event stream: from the bridge (drone events) or from the page's alert rules. */
+export type EventView = {
+  key: string;
+  ts: number; // wall-clock ms, for showing the time
+  drone_id: number;
+  severity: DroneEvent["severity"];
+  text: string;
+  from: "drone" | "alert";
 };
 
 /** What the operator asked for: a command, or a route upload (answered the same way). */
-export type Request = Action | "upload_route";
+export type Request = Action | "upload_route" | "chaos";
 
 export type CommandView = {
   request_id: string;
@@ -45,11 +60,18 @@ export type FleetState = {
   // missing = the bridge never told us one (none uploaded since it started).
   routes: Record<number, Waypoint[] | null>;
   editor: Editor | null; // null = not editing
+  events: EventView[]; // newest first, at most MAX_EVENTS
+  eventCount: number; // gives each event a unique key
+  alerts: Alert[]; // oldest first; open ones and cleared-but-not-acknowledged ones
+  screenChaos: Record<number, ScreenChaos>; // the bad-link switch for bridge -> page (LossySource reads it)
+  openedAt: number; // page clock when the bridge connection last opened: no snapshot is "late" before it
 };
 
 export type Input =
   | { kind: "message"; msg: BridgeMessage; at: number }
-  | { kind: "tick"; now: number }
+  | { kind: "tick"; now: number; wall?: number } // wall: Date.now(), only to stamp alert events
+  | { kind: "ack"; id: string }
+  | { kind: "screen-chaos"; droneId: number; dropPercent: number; cutS: number; at: number }
   | { kind: "state"; state: ConnectionState; retryInMs?: number }
   | { kind: "select"; droneId: number | null }
   | { kind: "sent"; request_id: string; drone_id: number; action: Request; ok: boolean; at: number }
@@ -59,6 +81,7 @@ export type Input =
 
 export const initialFleet: FleetState = {
   connection: "connecting", retryInMs: null, drones: {}, selectedId: null, now: 0, commands: {}, routes: {}, editor: null,
+  events: [], eventCount: 0, alerts: [], screenChaos: {}, openedAt: 0,
 };
 
 export function reduce(s: FleetState, input: Input, seq: SeqTracker): FleetState {
@@ -69,6 +92,7 @@ export function reduce(s: FleetState, input: Input, seq: SeqTracker): FleetState
       return {
         ...s,
         connection: input.state,
+        openedAt: input.state === "open" ? s.now : s.openedAt,
         retryInMs: input.retryInMs ?? null,
         commands,
         editor: unfreeze(s.editor, commands),
@@ -102,7 +126,16 @@ export function reduce(s: FleetState, input: Input, seq: SeqTracker): FleetState
       return { ...s, editor: { ...s.editor, points: input.points } };
     case "tick": {
       const commands = endSilent(s.commands, input.now);
-      return { ...s, now: input.now, commands, editor: unfreeze(s.editor, commands) };
+      return checkAlerts({ ...s, now: input.now, commands, editor: unfreeze(s.editor, commands) }, input.wall ?? 0);
+    }
+    case "ack":
+      return { ...s, alerts: ackAlert(s.alerts, input.id) };
+    case "screen-chaos": {
+      const { droneId, dropPercent, cutS, at } = input;
+      const screenChaos = { ...s.screenChaos };
+      if (dropPercent === 0 && cutS === 0) delete screenChaos[droneId];
+      else screenChaos[droneId] = { dropPercent, cutUntil: cutS > 0 ? at + cutS * 1000 : 0 };
+      return { ...s, screenChaos };
     }
     case "message": {
       const m = input.msg;
@@ -117,9 +150,13 @@ export function reduce(s: FleetState, input: Input, seq: SeqTracker): FleetState
         return { ...s, commands: { ...s.commands, [m.request_id]: { ...cmd, status: m.result, text: m.text } } };
       }
       if (m.type === "route") return { ...s, routes: { ...s.routes, [m.drone_id]: m.waypoints } };
-      if (m.type !== "snapshot") return s; // events: Lesson 10
-      seq.see(m.drone_id, m.seq);
+      if (m.type === "event") {
+        return addEvents(s, [{ ts: m.ts, drone_id: m.drone_id, severity: m.severity, text: m.text, from: "drone" }]);
+      }
+      if (m.type !== "snapshot") return s;
+      const gap = seq.see(m.drone_id, m.seq);
       const old = s.drones[m.drone_id];
+      const gaps = [...(old?.gaps ?? []), { at: input.at, lost: gap }].filter((g) => g.at > input.at - LOSS_WINDOW_MS);
       return {
         ...s,
         now: Math.max(s.now, input.at),
@@ -127,11 +164,51 @@ export function reduce(s: FleetState, input: Input, seq: SeqTracker): FleetState
           ...s.drones,
           [m.drone_id]: {
             snap: m, trail: nextTrail(old?.trail ?? [], m), missed: seq.missed(m.drone_id), receivedAt: input.at,
+            gaps, hadFix: (old?.hadFix ?? false) || isGoodFix(m.gps.fix),
           },
         },
       };
     }
   }
+}
+
+/** What the page knows about one drone's health now (both link layers, spec §8.3a). */
+export function droneHealth(v: DroneView, now: number, openedAt = 0): DroneHealth {
+  const { snap } = v;
+  return {
+    drone_id: snap.drone_id,
+    // Right after a reconnect the bridge sends every drone at once; until then none is "late".
+    snapshotAgeMs: now - Math.max(v.receivedAt, openedAt),
+    connected: snap.link.connected,
+    heartbeatAgeS: snap.link.heartbeat_age_s,
+    bridgeLoss: snap.link.loss_percent,
+    streamLoss: streamLossPercent(v.gaps, now),
+    batteryPct: snap.battery.pct,
+    gpsFix: snap.gps.fix,
+    hadFix: v.hadFix,
+  };
+}
+
+/** Runs the alert rules for every drone; new and ended alerts also go into the event stream. */
+function checkAlerts(s: FleetState, wall: number): FleetState {
+  // Bridge connection down: we know nothing about any drone, and N "link lost" alerts would only
+  // repeat what the top bar already says once. Alerts wait (frozen) until it is back.
+  if (s.connection !== "open") return s;
+  const conditions = Object.values(s.drones).flatMap((v) => alertConditions(droneHealth(v, s.now, s.openedAt)));
+  const r = stepAlerts(s.alerts, conditions, s.now);
+  if (r.alerts === s.alerts) return s;
+  const lines: Omit<EventView, "key">[] = [
+    ...r.raised.map((a) => ({ ts: wall, drone_id: a.drone_id, severity: a.severity, text: `ALERT ${a.text}`, from: "alert" as const })),
+    ...r.cleared.map((a) => ({ ts: wall, drone_id: a.drone_id, severity: "info" as const, text: `cleared: ${a.text}`, from: "alert" as const })),
+  ];
+  return addEvents({ ...s, alerts: r.alerts }, lines);
+}
+
+function addEvents(s: FleetState, lines: Omit<EventView, "key">[]): FleetState {
+  if (lines.length === 0) return s;
+  let n = s.eventCount;
+  const added = lines.map((l) => ({ ...l, key: String(n++) })).reverse(); // newest first
+  return { ...s, events: [...added, ...s.events].slice(0, MAX_EVENTS), eventCount: n };
 }
 
 /** The upload we wait for has ended without an answer (connection lost, bridge silent): unfreeze. */
@@ -166,10 +243,15 @@ export function editableDraft(s: FleetState): Editor | null {
   return e && e.requestId === null && s.selectedId === e.droneId ? e : null;
 }
 
-/** The newest command for this drone, if any. */
-export function latestCommand(commands: Record<string, CommandView>, droneId: number): CommandView | undefined {
+/** The newest command for this drone, if any. Bad-link (chaos) answers are kept apart
+ *  (chaos = true): a test switch must not hide how a real command or upload ended. */
+export function latestCommand(
+  commands: Record<string, CommandView>, droneId: number, chaos = false,
+): CommandView | undefined {
   const all = Object.values(commands); // oldest first
-  for (let i = all.length - 1; i >= 0; i--) if (all[i].drone_id === droneId) return all[i];
+  for (let i = all.length - 1; i >= 0; i--) {
+    if (all[i].drone_id === droneId && (all[i].action === "chaos") === chaos) return all[i];
+  }
   return undefined;
 }
 
@@ -208,7 +290,7 @@ export function connectFleet(source: TelemetrySource): () => void {
   const { dispatch } = useFleet.getState();
   activeSource = source;
   // Monotonic page clock: ages must not jump when the computer's wall clock is changed.
-  const timer = setInterval(() => dispatch({ kind: "tick", now: performance.now() }), TICK_MS);
+  const timer = setInterval(() => dispatch({ kind: "tick", now: performance.now(), wall: Date.now() }), TICK_MS);
   const stop = source.start({
     onMessage: (msg) => dispatch({ kind: "message", msg, at: performance.now() }),
     onState: (state, retryInMs) => {
@@ -229,6 +311,21 @@ export function sendCommand(droneId: number, action: Action): void {
   const ok = activeSource?.send({ type: "command", request_id, drone_id: droneId, action }) ?? false;
   useFleet.getState().dispatch({ kind: "sent", request_id, drone_id: droneId, action, ok, at: performance.now() });
 }
+
+/** The bad-link switch, drone -> bridge layer: the bridge drops MAVLink packets (live mode only). */
+export function sendChaos(droneId: number, dropPercent: number, cutS: number): void {
+  const request_id = crypto.randomUUID();
+  const ok = activeSource?.send({ type: "chaos", request_id, drone_id: droneId, drop_percent: dropPercent, cut_s: cutS }) ?? false;
+  useFleet.getState().dispatch({ kind: "sent", request_id, drone_id: droneId, action: "chaos", ok, at: performance.now() });
+}
+
+/** The bad-link switch, bridge -> page layer: this page drops the messages (LossySource). */
+export function setScreenChaos(droneId: number, dropPercent: number, cutS: number): void {
+  useFleet.getState().dispatch({ kind: "screen-chaos", droneId, dropPercent, cutS, at: performance.now() });
+}
+
+/** For LossySource: the switch as the store holds it now. */
+export const screenChaosFor = (droneId: number): ScreenChaos | undefined => useFleet.getState().screenChaos[droneId];
 
 /** Sends a route. The answer is a command_result; if accepted, a `route` message follows for everyone. */
 export function uploadRoute(droneId: number, waypoints: Waypoint[]): void {

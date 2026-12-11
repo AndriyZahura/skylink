@@ -18,7 +18,7 @@ import time
 from websockets.asyncio.server import serve
 
 from skylink_bridge.events import EventDetector
-from skylink_bridge.intake import UPLOAD, command_result
+from skylink_bridge.intake import CHAOS, UPLOAD, command_result
 from skylink_bridge.link import VehicleLink
 from skylink_bridge.server import Hub, allowed_origins
 from skylink_bridge.snapshot import build_snapshot, encode
@@ -37,12 +37,19 @@ def parse_ports(text: str) -> list[int]:
 
 
 def handle_message(links, hub, msg: dict, client_id: int, now: float) -> None:
-    """A checked `command` or `upload_route` from client `client_id`: hand it to that drone."""
+    """A checked `command`, `upload_route` or `chaos` from client `client_id`: hand it to that drone."""
     link = next((l for l in links if l.state is not None and l.state.sysid == msg["drone_id"]), None)
     if link is None:
         hub.send_to(client_id, encode(command_result(
             msg["request_id"], msg["drone_id"], msg["action"], "unknown_drone",
             f"no drone {msg['drone_id']}")))
+        return
+    if msg["type"] == CHAOS:
+        # The switch lives in the bridge, not in the drone: allowed in any state, link down too.
+        link.chaos.set(msg["drop_percent"], msg["cut_s"], now)
+        link.command_results.append({"request_id": msg["request_id"], "client_id": client_id,
+                                     "action": CHAOS, "result": "accepted",
+                                     "text": link.chaos.describe(now)})
         return
     refusal = _upload_check(link) if msg["type"] == UPLOAD else _check(link, msg["action"])
     if refusal is not None:   # refused here: the pending command or upload (if any) keeps going

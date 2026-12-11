@@ -1,3 +1,4 @@
+import { SidePanel, Toasts } from "./Alerts.tsx";
 import { DetailPanel } from "./DetailPanel.tsx";
 import { FleetList } from "./FleetList.tsx";
 import { MapView } from "./MapView.tsx";
@@ -11,6 +12,8 @@ export function App() {
       <FleetList />
       <MapView />
       <DetailPanel />
+      <SidePanel />
+      <Toasts />
     </div>
   );
 }

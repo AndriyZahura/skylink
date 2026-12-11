@@ -29,7 +29,8 @@ def test_full_snapshot_shape():
         "battery": {"pct": 87, "volts": 12.6},
         "gps": {"fix": "3D", "sats": 10},
         "mission": {"current": None},
-        "link": {"connected": True, "loss_percent": 1.5, "heartbeat_age_s": 0.4, "status": "ok"},
+        "link": {"connected": True, "loss_percent": 1.5, "heartbeat_age_s": 0.4, "status": "ok",
+                 "chaos": {"drop_percent": 0, "cut_left_s": 0.0}},
     }
 
 
@@ -38,7 +39,8 @@ def test_disconnected_keeps_values_and_nulls_loss():
                     connected=False, receiving=False, status="no data for 5 s, retry in 1 s")
     snap = build_snapshot(link, seq=8, now=10.0, ts_ms=1)
     assert snap["link"] == {"connected": False, "loss_percent": None, "heartbeat_age_s": 7.2,
-                            "status": "no data for 5 s, retry in 1 s"}
+                            "status": "no data for 5 s, retry in 1 s",
+                            "chaos": {"drop_percent": 0, "cut_left_s": 0.0}}
     assert snap["position"]["lat"] == -35.36
 
 
@@ -67,3 +69,10 @@ def test_no_route_no_current_waypoint():
     link = FakeLink(5770, full_state())
     link.state.mission_seq = 3
     assert build_snapshot(link, seq=1, now=1.0, ts_ms=1)["mission"] == {"current": None}
+
+
+def test_snapshot_carries_the_chaos_switch():
+    link = FakeLink(5770, full_state())
+    link.chaos.set(drop_percent=30, cut_s=10, now=5.0)
+    assert build_snapshot(link, seq=0, now=7.0, ts_ms=1)["link"]["chaos"] == {
+        "drop_percent": 30, "cut_left_s": 8.0}

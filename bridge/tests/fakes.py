@@ -1,6 +1,7 @@
 """Stand-ins for VehicleLink and LinkQuality, so tests need no socket."""
 from dataclasses import dataclass, field
 
+from skylink_bridge.chaos import Chaos
 from skylink_bridge.commands import CommandTracker
 from skylink_bridge.mission import MissionUpload
 from skylink_bridge.vehicle import VehicleState
@@ -28,6 +29,7 @@ class FakeLink:
     statustexts: list = field(default_factory=list)
     sent: list = field(default_factory=list)            # (command_id, params) "sent" to the copter
     command_results: list = field(default_factory=list)
+    chaos: Chaos = field(default_factory=Chaos)
     commands: CommandTracker = None
     mission: MissionUpload = None
     count_sent: list = field(default_factory=list)      # MISSION_COUNTs "sent"

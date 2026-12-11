@@ -8,3 +8,5 @@ export * from "./actions.ts";
 export * from "./check.ts";
 export * from "./draft.ts";
 export * from "./routefiles.ts";
+export * from "./alerts.ts";
+export * from "./lossy-source.ts";

@@ -43,3 +43,10 @@ def test_lost_link_keeps_last_known_values():
     assert "-35.362461" in row      # last known position stays visible
     assert "7.2" in row             # heartbeat age keeps climbing
     assert "no link" in row
+
+
+def test_active_chaos_is_shown_and_off_is_quiet():
+    link = FakeLink(5770, VehicleState(sysid=2), FakeQuality())
+    assert "chaos" not in row_for(link)
+    link.chaos.set(drop_percent=30, cut_s=0, now=10.0)
+    assert "chaos: dropping 30 % of packets" in row_for(link)

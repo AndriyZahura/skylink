@@ -46,7 +46,7 @@ def connected_link(msgs):
     link = VehicleLink(5760)
     link._conn = QueueConn(msgs)
     link.connected = True
-    link._connected_at = link._last_rx = 1.0
+    link._connected_at = link._last_rx = link._last_wire_rx = 1.0
     return link
 
 
@@ -196,3 +196,85 @@ def test_mission_current_is_requested():
 def test_mission_send_while_disconnected_is_a_no_op():
     link = VehicleLink(5760)
     link.send_mission_count(3)              # must not raise; the upload's timeout answers
+
+
+# --- chaos (Lesson 10) ------------------------------------------------------
+class EveryOther:
+    """A fake dice: the 1st packet is thrown away, the 2nd kept, and so on."""
+
+    def __init__(self):
+        self.n = 0
+
+    def __call__(self):
+        self.n += 1
+        return 0.0 if self.n % 2 else 0.99
+
+
+def beat(seq, sysid=1):
+    """A HEARTBEAT with a chosen sequence number, as if sent by the drone's autopilot."""
+    sender = mavlink.MAVLink(None, srcSystem=sysid, srcComponent=1)
+    sender.seq = seq
+    msg = mavlink.MAVLink_heartbeat_message(2, 3, 81, 0, 3, 3)
+    return mavlink.MAVLink(None).parse_char(msg.pack(sender))
+
+
+def test_dropped_packets_show_as_loss_and_change_nothing_else():
+    link = connected_link([beat(s) for s in range(1, 11)])
+    link._rates_sent = True
+    link.chaos._rng = EveryOther()
+    link.chaos.set(drop_percent=50, cut_s=0, now=1.0)
+    link.poll(now=2.0)
+    assert link.quality.loss_percent(2.0) > 0          # the gaps were counted
+    assert link.quality.packets[0][0] == 2.0
+    # seqs 2, 4, 6, 8, 10 got through: the first one is not a gap, then 4 gaps of 1
+    assert sum(p[1] for p in link.quality.packets) == 4
+
+
+def test_dropped_packet_does_not_reach_the_state():
+    link = connected_link([beat(1)])
+    link._rates_sent = True
+    link.chaos.set(drop_percent=100, cut_s=0, now=1.0)
+    link.poll(now=2.0)
+    assert link.state is None
+    assert link.quality.packets == []
+    assert link.receiving is False
+
+
+def test_a_cut_does_not_reconnect_but_the_heartbeat_ages():
+    link = connected_link([])
+    link._rates_sent = True
+    link.poll(now=2.0)
+    link._conn.msgs = [beat(1)]
+    link.poll(now=2.5)                                  # a normal packet first
+    link.chaos.set(drop_percent=0, cut_s=10, now=3.0)
+    seq = 2
+    for now in (4.0, 6.0, 8.0, 10.0, 12.0):             # packets keep arriving for 9 s
+        link._conn.msgs = [beat(seq)]
+        seq += 1
+        link.poll(now=now)
+        assert link.connected is True, now
+    assert link.quality.heartbeat_age(12.0) == 12.0 - 2.5
+    # the cut is over at 13.0: packets count again
+    link._conn.msgs = [beat(seq)]
+    link.poll(now=13.5)
+    assert link.connected is True
+    assert link.quality.heartbeat_age(13.5) == 0.0
+
+
+def test_real_silence_still_reconnects_during_chaos():
+    link = connected_link([beat(1)])
+    link._rates_sent = True
+    link.poll(now=2.0)
+    link.chaos.set(drop_percent=50, cut_s=0, now=2.0)
+    link.poll(now=6.9)                                  # quiet socket, under 5 s
+    assert link.connected is True
+    link.poll(now=7.1)                                  # 5.1 s of nothing on the wire
+    assert link.connected is False
+    assert "no data for 5 s" in link.status
+
+
+def test_chaos_survives_a_reconnect():
+    link = connected_link([])
+    link.chaos.set(drop_percent=40, cut_s=0, now=1.0)
+    link._drop(2.0, "x")
+    assert link.chaos.drop_percent == 40

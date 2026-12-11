@@ -296,3 +296,46 @@ def test_upload_to_a_drone_with_link_down_is_refused_and_keeps_the_route():
     assert link.command_results[-1]["text"] == "link is down"
     assert link.count_sent == []
     assert link.mission.route == WPS
+
+
+# --- chaos (Lesson 10) ------------------------------------------------------
+def chaos_msg(drone_id=2, drop_percent=30, cut_s=10.0):
+    return {"type": "chaos", "request_id": "c1", "drone_id": drone_id, "action": "chaos",
+            "drop_percent": drop_percent, "cut_s": cut_s}
+
+
+def test_chaos_is_applied_and_answered_by_the_tick():
+    link, hub = FakeLink(5760, VehicleState(sysid=2)), FakeHub()
+    handle_message([link], hub, chaos_msg(), client_id=4, now=5.0)
+    assert (link.chaos.drop_percent, link.chaos.cut_until) == (30, 15.0)
+    assert link.command_results == [{"request_id": "c1", "client_id": 4, "action": "chaos",
+                                     "result": "accepted",
+                                     "text": "dropping 30 % of packets, cut for 10 s"}]
+    assert link.sent == []                       # nothing goes to the drone
+    tick([link], [EventDetector()], [0], hub, now=5.1, ts_ms=1)
+    assert hub.direct == [(4, {"type": "command_result", "request_id": "c1", "drone_id": 2,
+                               "action": "chaos", "result": "accepted",
+                               "text": "dropping 30 % of packets, cut for 10 s"})]
+    assert [m["kind"] for m in hub.messages if m["type"] == "event"] == ["command"]
+
+
+def test_chaos_off_says_off():
+    link, hub = FakeLink(5760, VehicleState(sysid=2)), FakeHub()
+    handle_message([link], hub, chaos_msg(drop_percent=0, cut_s=0.0), client_id=4, now=5.0)
+    assert link.command_results[-1]["text"] == "off"
+
+
+def test_chaos_to_an_unknown_drone():
+    link, hub = FakeLink(5760, VehicleState(sysid=2)), FakeHub()
+    handle_message([link], hub, chaos_msg(drone_id=9), client_id=4, now=5.0)
+    assert hub.direct == [(4, {"type": "command_result", "request_id": "c1", "drone_id": 9,
+                               "action": "chaos", "result": "unknown_drone", "text": "no drone 9"})]
+    assert link.chaos.drop_percent == 0 and link.command_results == []
+
+
+def test_chaos_is_allowed_while_the_link_is_down_or_flying():
+    link, hub = FakeLink(5760, VehicleState(sysid=2, landed_state="IN_AIR", mode="AUTO", armed=True)), FakeHub()
+    link.receiving = link.connected = False
+    handle_message([link], hub, chaos_msg(), client_id=4, now=5.0)
+    assert link.command_results[-1]["result"] == "accepted"
+    assert link.chaos.drop_percent == 30

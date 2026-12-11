@@ -43,6 +43,8 @@ demo anyone can open.
    - battery low under 30 %, critical under 15 %;
    - GPS fix lost;
    - each alert shows as a toast plus a list entry; the operator acknowledges it.
+   - one alert per condition: it can fire again only after the condition has been
+     clear for 5 s (you, 2026-12-09), so a battery bouncing around 30 % doesn't spam.
 7. An event stream window: every event from every drone, newest first
    (waypoint reached, mode change, autopilot text, command result, alerts).
 8. Vehicle detail: attitude indicator (artificial horizon), altitude, speed,
@@ -293,6 +295,8 @@ pymavlink is the reference MAVLink library.
      reading, over the 1–2 h lesson size. Costs one more lesson + exam (about 1.5 h).
 9. Route files: `.plan`, `.waypoints`, KML.
 10. Alerts, event stream, chaos / bad-link switch.
+    - One lesson, not split (you, 2026-12-09), though it is about 3–4 h. The chaos code
+      is written by Claude and read by you (you, same day).
 11. Recorder + demo flights.
 12. Public page (ReplaySource) + GitHub Pages deploy. The public GitHub repo is
     created only when you ask; until then everything stays local, and the deploy
@@ -302,6 +306,13 @@ pymavlink is the reference MAVLink library.
       session. The README is not released until it is passed. Same re-teach rule.
       Same size and format as Retro 1 (about 6 questions per lesson), about 3 h
       (you, 2026-12-07).
+
+Lesson flow from Lesson 10 on (you, 2026-12-09: "first a card, then you build, then you
+ask. I want to save time, so while you're building, I can learn"): the lesson card carries a
+short teach block (what we do, why, why this way and not another, with a developer analogy);
+you learn from it while Claude builds; questions and predictions come after the build. The
+learning session had proposed explain-first because build-first gave first-try exam scores
+of 5.3 (Lesson 8) and 3.9 (Lesson 9); you chose build-first to save time.
 
 Each lesson ends with a 10-question exam in the learning session (weighted to weak
 zones, including repo-map and code-reading questions), about 30–40 min.

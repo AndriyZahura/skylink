@@ -2,7 +2,7 @@ import { SeqTracker } from "@skylink/core";
 import { describe, expect, it } from "vitest";
 import { snap } from "./fixtures.ts";
 import {
-  editableDraft, initialFleet, latestCommand, linkStatus, reduce, SILENT_MS, type FleetState, type Input,
+  editableDraft, initialFleet, latestCommand, linkStatus, MAX_EVENTS, reduce, SILENT_MS, type FleetState, type Input,
 } from "./store.ts";
 
 function run(inputs: Input[]): FleetState {
@@ -238,4 +238,83 @@ describe("editableDraft (review fix: the map edits only the selected drone's dra
     expect(editableDraft(editing(3))).toBeNull());
   it("is null while the upload waits for the drone", () => expect(editableDraft(editing(2, "u"))).toBeNull());
   it("is null with no editor open", () => expect(editableDraft(initialFleet)).toBeNull());
+});
+
+describe("events and alerts (Lesson 10)", () => {
+  const event = (text: string, drone_id = 1): Input => ({
+    kind: "message", at: 0, msg: { type: "event", ts: 5, drone_id, kind: "mode", severity: "info", text },
+  });
+  const tick = (now: number): Input => ({ kind: "tick", now, wall: 9 });
+  const open: Input = { kind: "state", state: "open" }; // alerts run only while connected
+  const lowBattery = (seq: number, at: number) => {
+    const m = snap(1, seq);
+    return msg({ ...m, battery: { pct: 20, volts: 11 } }, at);
+  };
+
+  it("bridge events go into the stream, newest first", () => {
+    const s = run([event("a"), event("b")]);
+    expect(s.events.map((e) => e.text)).toEqual(["b", "a"]);
+    expect(new Set(s.events.map((e) => e.key)).size).toBe(2);
+  });
+
+  it("the stream keeps only the newest 200", () => {
+    const s = run(Array.from({ length: 205 }, (_, i) => event(String(i))));
+    expect(s.events).toHaveLength(MAX_EVENTS);
+    expect(s.events[0].text).toBe("204");
+  });
+
+  it("a tick raises an alert once, and puts it in the stream", () => {
+    const s = run([open, lowBattery(0, 0), tick(100), lowBattery(1, 200), tick(300)]);
+    expect(s.alerts.map((a) => a.kind)).toEqual(["battery_low"]);
+    expect(s.events.map((e) => e.text)).toEqual(["ALERT battery low: 20 %"]);
+    expect(s.events[0].from).toBe("alert");
+  });
+
+  it("no snapshot for over 3 s raises link lost", () => {
+    const s = run([open, msg(snap(1, 0), 0), tick(3001)]);
+    expect(s.alerts.map((a) => a.kind)).toEqual(["link_lost"]);
+  });
+
+  it("missing snapshots on this page raise link degraded", () => {
+    // seq 0, 1, then 5: 3 lost of 6 sent in the last 5 s = 50 %
+    const s = run([open, msg(snap(1, 0), 0), msg(snap(1, 1), 200), msg(snap(1, 5), 400), tick(500)]);
+    expect(s.alerts.map((a) => a.kind)).toEqual(["link_degraded"]);
+  });
+
+  it("ack marks the alert as seen", () => {
+    const s = run([open, lowBattery(0, 0), tick(100)]);
+    const after = reduce(s, { kind: "ack", id: s.alerts[0].id }, new SeqTracker());
+    expect(after.alerts[0].acked).toBe(true);
+  });
+
+  it("the page's bad-link switch: set and turn off", () => {
+    const on = run([{ kind: "screen-chaos", droneId: 2, dropPercent: 0, cutS: 10, at: 1000 }]);
+    expect(on.screenChaos[2]).toEqual({ dropPercent: 0, cutUntil: 11_000 });
+    const off = reduce(on, { kind: "screen-chaos", droneId: 2, dropPercent: 0, cutS: 0, at: 2000 }, new SeqTracker());
+    expect(off.screenChaos[2]).toBeUndefined();
+  });
+});
+
+describe("review fixes (Lesson 10)", () => {
+  const tick = (now: number): Input => ({ kind: "tick", now, wall: 9 });
+
+  it("the bad-link answer does not hide the newest command or upload", () => {
+    const s = run([
+      { kind: "sent", request_id: "u", drone_id: 1, action: "upload_route", ok: true, at: 0 },
+      { kind: "sent", request_id: "c", drone_id: 1, action: "chaos", ok: true, at: 1 },
+    ]);
+    expect(latestCommand(s.commands, 1)?.request_id).toBe("u");
+    expect(latestCommand(s.commands, 1, true)?.request_id).toBe("c");
+  });
+
+  it("no per-drone alerts while the bridge connection is down (the top bar says it once)", () => {
+    const s = run([{ kind: "state", state: "open" }, msg(snap(1, 0), 0), { kind: "state", state: "reconnecting", retryInMs: 1000 }, tick(9000)]);
+    expect(s.alerts).toEqual([]);
+  });
+
+  it("right after a reconnect, a tick before the first snapshot raises nothing", () => {
+    const s = run([msg(snap(1, 0), 0), tick(1000), { kind: "state", state: "reconnecting", retryInMs: 1000 },
+      tick(9000), { kind: "state", state: "open" }, tick(9100)]);
+    expect(s.alerts).toEqual([]);
+  });
 });

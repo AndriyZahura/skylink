@@ -18,7 +18,7 @@ const BUTTONS: [Action, string][] = [
 
 const ACTION_NAME: Record<Request, string> = {
   arm: "Arm", disarm: "Disarm", takeoff: "Take off", hold: "Hold", rtl: "Return home", land: "Land",
-  start: "Start route", resume: "Resume route", upload_route: "Upload route",
+  start: "Start route", resume: "Resume route", upload_route: "Upload route", chaos: "Bad link (drone)",
 };
 
 const STATUS_TEXT: Record<CommandView["status"], string> = {

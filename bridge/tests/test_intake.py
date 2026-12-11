@@ -109,3 +109,50 @@ def test_a_huge_number_is_an_error_never_an_exception():
     """review fix: math.isfinite(10**400) raises OverflowError."""
     text = upload().replace("-35.36", "1" + "0" * 400, 1)
     assert parse_message(text) == (None, "waypoint 1: lat, lon and alt_m must be numbers")
+
+
+# --- chaos (Lesson 10) ------------------------------------------------------
+def chaos(**over):
+    base = {"type": "chaos", "request_id": "c1", "drone_id": 2, "drop_percent": 30, "cut_s": 10}
+    base.update(over)
+    return json.dumps(base)
+
+
+def test_valid_chaos_parses():
+    assert parse_message(chaos()) == (
+        {"type": "chaos", "request_id": "c1", "drone_id": 2, "action": "chaos",
+         "drop_percent": 30, "cut_s": 10.0}, None)
+
+
+def test_chaos_edges_are_allowed():
+    assert parse_message(chaos(drop_percent=0, cut_s=0))[1] is None
+    assert parse_message(chaos(drop_percent=100, cut_s=60))[1] is None
+    assert parse_message(chaos(cut_s=2.5))[0]["cut_s"] == 2.5
+
+
+@pytest.mark.parametrize("text", [
+    chaos(drop_percent=101),
+    chaos(drop_percent=-1),
+    chaos(drop_percent=2.5),
+    chaos(drop_percent=True),
+    chaos(drop_percent="30"),
+    chaos(drop_percent=None),
+    chaos(cut_s=61),
+    chaos(cut_s=-1),
+    chaos(cut_s=True),
+    chaos(cut_s="10"),
+    chaos().replace("10", "NaN"),
+    chaos().replace("10", "Infinity"),
+    chaos(drone_id="2"),
+    chaos(request_id=""),
+    json.dumps({"type": "chaos", "request_id": "c1", "drone_id": 2}),   # no numbers at all
+])
+def test_bad_chaos_gives_an_error(text):
+    message, error = parse_message(text)
+    assert message is None
+    assert isinstance(error, str) and error
+
+
+def test_bad_chaos_reply_names_the_action():
+    reply = json.loads(bad_request_reply(chaos(drop_percent=101), "why"))
+    assert (reply["request_id"], reply["action"], reply["result"]) == ("c1", "chaos", "bad_request")
